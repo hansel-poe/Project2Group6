@@ -49,3 +49,127 @@ Not Supported / Limited Support:
     - “Value flow” graphs of variables indicating how a variable’s value (and consequently its type) evolves.
 
 
+# Check-in 3
+## User Study
+
+In a qualitative user study with a student JavaScript developer, the tool was tested for its usefulness in tracking variable changes and identifying type related issues within JavaScript code. The developer found the visual graph and type transition features helpful, particularly for spotting areas where type mismatches might occur. In JavaScript's dynamic environment, this was a useful way to catch potential issues early, without needing to fully adopt TypeScript. The developer also appreciated how the tool provided a clearer view of how values flowed through the code, which made it easier to identify and address potential bugs before they became runtime errors.
+
+However, there were a few challenges. The developer noted that while the tool was helpful for catching issues, it took some time to fully understand how to use it, especially around the starting points and interacting with the graph. Once they became familiar with the interface, the tool was more intuitive, but the initial learning curve could be improved as we had to provide initial guidance. They also mentioned that for projects already using TypeScript, the tool might not offer as much value since TypeScript’s built-in type-checking already handles many of the issues the tool addresses. Overall, the developer felt the tool could be a useful bridge for JavaScript developers considering a transition to TypeScript.
+
+## Examples
+**Case 1**: Addition between two different types
+
+```js
+function add (x, y){
+	return x + y//A
+}
+
+function avg(x, y){
+	 res = add(x, y)/2//C
+	 return res
+}
+
+add (10, 'some string') //should output an error in A
+avg(12, 'three')// should output  error in A and C
+
+a = 2 + 4
+b = "5" + "6" 
+c = 5
+
+int d;
+if (prompt("Enter a number") > 0){//Depends on user input
+	d = add(a,b) //output error
+} else{
+	d = add(a, c)//ok
+}
+
+let x; //uninitialized value defaults to undefined
+
+console.log("My value": + x) // should output error
+```
+
+**Case 2**: Object accessing members that is not its property 
+
+```js
+u = [4, 25, undefined]
+v = [4, 25, 9]
+w = 2 //not an array (a.map) fails
+
+function dotProduct(u, v){
+			return a.map((x, i) => x * b[i]).reduce((m, n) => m + n)//D
+}
+
+console.log(dotProduct(u,v))//should output error in D
+console.log(dotProduct(u,w))//should output error in D
+```
+
+**Case 3**: programs depending on user input
+
+```js
+
+let a = 10 //2
+
+if (x > 10){ //3
+    a = x + 1 //4
+} else { //5
+    a = x / 2 //6
+}
+
+y = a + 1 //7
+```
+
+**Case 4**: Loops and Recursion
+
+```js
+function exampleLoop() {
+    let sum = 0;
+    for (let i = 0; i < 5; i++) {
+        if (i === 3) {
+            // On the 4th iteration (i=3), try to add a string to a number
+            try {
+            sum += 5 + 'apple'; // Maybe output error/warning
+            } catch (e) {
+            console.log('Error on iteration ' + i + ': ' + e.message);
+            }
+        } else {
+            sum += i;
+        }
+    }
+}
+
+
+function recursiveSum(i = 0, sum = 0) {
+  if (i === 3) {
+    // On the 4th recursion (i = 3), add a string to the sum
+    try {
+      sum += 5 + 'banana'; // Maybe output error/warning
+    } catch (e) {
+      console.log('Error on recursion ' + i + ': ' + e.message);
+    }
+  } else {
+    sum += i;
+  }
+
+
+  if (i < 4) {
+    return recursiveSum(i + 1, sum); // Recursively call the function
+  }
+  return sum;
+}
+```
+
+Example of value graphs:  
+Using Case 3  
+Line 7 should be flagged and the GUI should show “value flow” graph of a as such:  
+
+```mermaid
+flowchart TD
+    A["x = prompt(&quotEnter a value:&quot)"] --> B["if (x > 10){"]
+    B --> C[a = x + 1]
+    B --> D[a = x / 2]
+    C --> E[y = a + 1]
+    D --> E
+```
+
+
+
