@@ -106,7 +106,7 @@ console.log(dotProduct(u,w))//should output error in D
 **Case 3**: programs depending on user input
 
 ```js
-
+x = prompt("Enter a value:")
 let a = 10 //2
 
 if (x > 10){ //3
@@ -164,7 +164,7 @@ Line 7 should be flagged and the GUI should show “value flow” graph of a as 
 
 ```mermaid
 flowchart TD
-    A["x = prompt(&quotEnter a value:&quot)"] --> B["if (x > 10){"]
+    A["x = prompt(&quot;Enter a value:&quot;)"] --> B["if (x > 10){"]
     B --> C[a = x + 1]
     B --> D[a = x / 2]
     C --> E[y = a + 1]
