@@ -1,11 +1,2 @@
-__pycache__/
-*.py[cod]
-*.egg-info/
-dist/
-build/
-.eggs/
-*.interp
-*.tokens
-
-venv/
-/JSTypeChecker/gen
+node_modules/
+coverage/
