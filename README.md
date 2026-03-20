@@ -184,6 +184,14 @@ flowchart TD
 
 # Check-in 4
 
+### TA Feedback
+
+1. **Union/subset types for variables across branches:** When a variable's type depends on control flow (e.g., `x` comes from `prompt()`, so it could be `string`), downstream variables like `y = x + 1` should track that their type is a subset of possible primitive types rather than collapsing to `any`. This improves precision and instead of reporting "unknown type," the tool can say "`y` is `number | string`" depending on the branch taken.
+   - **How we'll incorporate this:** Extend `TypeInfo` to support union types (already have `unionTypes` field in the data model). When visiting `if/else` branches, merge the types from each branch into a union for variables that are assigned in both paths. This directly improves the accuracy of the type checker for programs like Case 3 from Check-in 3.
+
+2. **Collapsible visualization for loops:** Abstract `while` and `for` loops into a single block in the value flow graph. When the user clicks on the block, it expands to show the loop body details. This helps with presenting both pessimistic analysis (assume all iterations) and optimistic analysis (assume typical path) without overwhelming the user.
+   - **How we'll incorporate this:** When building the value flow graph visualization, represent loop constructs as collapsible nodes. The collapsed view shows the loop as one block with a summary of type changes; the expanded view shows per-iteration detail. This also addresses the learning curve feedback from Check-in 3's user study — reducing visual complexity by default.
+
 ### Completed
 
 - **Parser (Acorn integration):** Replaced the ANTLR grammar and Python-based `ASTBuildingVisitor` with an Acorn-based parser (`parse_to_ast.js`) that converts ESTree AST nodes into our custom AST. Handles all supported JavaScript constructs: variable declarations, function declarations, if/else, while, for, return, expressions, arrow functions, arrays, objects, and ternary expressions.
@@ -214,17 +222,23 @@ We plan to conduct the final user study with 2-3 JavaScript developers (mix of s
 3. Collect feedback on: accuracy of reported errors/warnings, usefulness of visualizations, clarity of error messages, and overall usability.
 4. Compare their experience with the Check-in 3 user study feedback to measure improvement — specifically whether the learning curve issue has been addressed.
 
+The goals of the study are to assess:
+
+- How effectively the tool helps users identify type mismatches
+- Whether the value flow graphs improve understanding of program behavior
+- The usability and intuitiveness of the interface (especially compared to feedback from Check-in 3)
+
 ## Planned Timeline for Remaining Days
 
-| Date         | Task                                                                                                    |
-| ------------ | ------------------------------------------------------------------------------------------------------- |
-| Mar 20–23    | Implement visualization component (code line highlighting + value flow graphs)                          |
-| Mar 24–26    | Implement integration tests; refine function parameter type inference from call sites                   |
-| Mar 27–29    | Conduct final user study with 2-3 participants                                                          |
-| Mar 30–Apr 1 | Incorporate user study feedback; polish error messages and output — **target: nearly complete version** |
-| Apr 2        | Last TA meeting — get final feedback                                                                    |
-| Apr 2–6      | Final improvements based on TA feedback, bug fixes, cleanup                                             |
-| Apr 7        | **Submission deadline**                                                                                 |
+| Date         | Task                                                                                                                            |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| Mar 20–23    | Implement visualization component (code line highlighting + value flow graphs with collapsible loop blocks per TA feedback)     |
+| Mar 24–26    | Implement union types for branch-dependent variables (TA feedback); integration tests; refine function parameter type inference |
+| Mar 27–29    | Conduct final user study with 2-3 participants                                                                                  |
+| Mar 30–Apr 1 | Incorporate user study feedback; polish error messages and output — **target: nearly complete version**                         |
+| Apr 2        | Last TA meeting — get final feedback                                                                                            |
+| Apr 2–6      | Final improvements based on TA feedback, bug fixes, cleanup                                                                     |
+| Apr 7        | **Submission deadline**                                                                                                         |
 
 ## Progress Against Planned Timeline
 
@@ -237,4 +251,4 @@ We plan to conduct the final user study with 2-3 JavaScript developers (mix of s
 **Revision to Check-in 5 goals:**
 
 - Original plan included the visualization component as part of Check-in 4. This has been deferred to Check-in 5 to prioritize getting the type-checking logic correct and fully tested first.
-- Check-in 5 will now include: visualization (code highlighting + value flow graphs), integration tests, advanced function parameter type inference, and final user study results.
+- Check-in 5 will now include: visualization (code highlighting + value flow graphs with collapsible loop blocks), union types for branch-dependent variables, integration tests, advanced function parameter type inference, and final user study results.
