@@ -4,7 +4,7 @@
  * TODO: Implement tests once TypeChecker is implemented.
  */
 import { describe, test, expect } from "@jest/globals";
-import { parse } from "../../src/parser/parse_to_ast.js";
+import { parse, JSSyntaxError } from "../../src/parser/parse_to_ast.js";
 import { TypeChecker } from "../../src/ast/type_checker.js";
 
 function runTypeChecker(code) {
@@ -41,9 +41,8 @@ describe("VarDeclaration", () => {
     expect(result.errors).toHaveLength(0);
   });
 
-  test("const without init should error", () => {
-    const result = runTypeChecker("const x;");
-    expect(result.errors.length).toBeGreaterThan(0);
+  test("const without init is a syntax error", () => {
+    expect(() => runTypeChecker("const x;")).toThrow(JSSyntaxError);
   });
 });
 
