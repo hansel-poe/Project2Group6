@@ -12,6 +12,11 @@ Install dependencies:
 npm install
 ```
 
+For Windows:
+```bash
+npm install -g win-node-env
+```
+
 ## Running the Program
 
 From the project root:
