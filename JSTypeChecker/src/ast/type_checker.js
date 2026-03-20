@@ -2,6 +2,7 @@ import { Visitor } from "../libs/visitor.js";
 import {
   AnalysisResult, TypeCheckError, TypeEnvironment, TypeInfo,
   NUMBER, STRING, BOOLEAN, NULL, UNDEFINED, ANY, VOID,
+  mergeTypes, getKinds,
 } from "./program.js";
 
 /**
@@ -99,23 +100,59 @@ export class TypeChecker extends Visitor {
 
   visitIfStatement(node, param) {
     this.visit(node.condition, param);
+
+    // Snapshot bindings before branches
+    const before = param.snapshotChain();
+
+    // Visit then-branch
     const thenEnv = param.childScope();
     for (const stmt of node.thenBlock) {
       this.visit(stmt, thenEnv);
     }
+    const afterThen = param.allBindings();
+
+    // Restore to pre-branch state
+    param.restoreChain(before);
+
+    // Visit else-branch (if present)
     if (node.elseBlock) {
       const elseEnv = param.childScope();
       for (const stmt of node.elseBlock) {
         this.visit(stmt, elseEnv);
       }
     }
+    const afterElse = param.allBindings();
+
+    // Merge types for variables that differ between branches
+    for (const name of Object.keys(afterThen)) {
+      const thenType = afterThen[name];
+      const elseType = afterElse[name];
+      if (thenType && elseType && thenType !== elseType) {
+        param.setType(name, mergeTypes(thenType, elseType));
+      }
+    }
   }
 
   visitWhileStatement(node, param) {
     this.visit(node.condition, param);
+
+    const before = param.snapshotChain();
+    const beforeBindings = param.allBindings();
+
     const bodyEnv = param.childScope();
     for (const stmt of node.body) {
       this.visit(stmt, bodyEnv);
+    }
+    const afterBody = param.allBindings();
+
+    // Restore and merge: loop may execute 0 or more times
+    param.restoreChain(before);
+    for (const name of Object.keys(afterBody)) {
+      const beforeType = beforeBindings[name];
+      const afterType = afterBody[name];
+      if (beforeType && afterType && beforeType !== afterType) {
+        param.setType(name, mergeTypes(beforeType, afterType));
+      }
     }
   }
 
@@ -130,9 +167,24 @@ export class TypeChecker extends Visitor {
     if (node.update) {
       this.visit(node.update, forEnv);
     }
+
+    const before = forEnv.snapshotChain();
+    const beforeBindings = forEnv.allBindings();
+
     const bodyEnv = forEnv.childScope();
     for (const stmt of node.body) {
       this.visit(stmt, bodyEnv);
+    }
+    const afterBody = forEnv.allBindings();
+
+    // Restore and merge: loop may execute 0 or more times
+    forEnv.restoreChain(before);
+    for (const name of Object.keys(afterBody)) {
+      const beforeType = beforeBindings[name];
+      const afterType = afterBody[name];
+      if (beforeType && afterType && beforeType !== afterType) {
+        forEnv.setType(name, mergeTypes(beforeType, afterType));
+      }
     }
   }
 
@@ -146,31 +198,34 @@ export class TypeChecker extends Visitor {
     const leftType = this.visit(node.left, param) || ANY;
     const rightType = this.visit(node.right, param) || ANY;
 
+    const leftKinds = getKinds(leftType);
+    const rightKinds = getKinds(rightType);
+
     // Addition: number+number or string+string ok, mixed types warn
     if (node.op === "+") {
-      if (leftType.kind !== rightType.kind &&
-          leftType.kind !== "any" && rightType.kind !== "any") {
+      const allLeftNum = leftKinds.every(k => k === "number" || k === "any");
+      const allLeftStr = leftKinds.every(k => k === "string" || k === "any");
+      const allRightNum = rightKinds.every(k => k === "number" || k === "any");
+      const allRightStr = rightKinds.every(k => k === "string" || k === "any");
+
+      if (!((allLeftNum && allRightNum) || (allLeftStr && allRightStr))) {
         this.result.warnings.push(
           `Mixed types in + operation: ${leftType} + ${rightType} at line ${node.line}`
         );
       }
-      if (leftType.kind === "string" || rightType.kind === "string") {
-        return STRING;
-      }
-      if (leftType.kind === "number" && rightType.kind === "number") {
-        return NUMBER;
-      }
-      return leftType.kind !== "any" ? leftType : rightType;
+      if (allLeftStr || allRightStr) return STRING;
+      if (allLeftNum && allRightNum) return NUMBER;
+      return mergeTypes(leftType, rightType);
     }
 
     // Arithmetic: both operands must be numbers
     if (["-", "*", "/", "%"].includes(node.op)) {
-      if (leftType.kind !== "number" && leftType.kind !== "any") {
+      if (!leftKinds.every(k => k === "number" || k === "any")) {
         this.result.errors.push(
           new TypeCheckError(`Left operand of ${node.op} must be number, got ${leftType}`, node.line)
         );
       }
-      if (rightType.kind !== "number" && rightType.kind !== "any") {
+      if (!rightKinds.every(k => k === "number" || k === "any")) {
         this.result.errors.push(
           new TypeCheckError(`Right operand of ${node.op} must be number, got ${rightType}`, node.line)
         );
@@ -185,10 +240,7 @@ export class TypeChecker extends Visitor {
 
     // Logical operators
     if (node.op === "&&" || node.op === "||") {
-      if (leftType.kind === rightType.kind) {
-        return leftType;
-      }
-      return ANY;
+      return mergeTypes(leftType, rightType);
     }
 
     return ANY;
@@ -323,10 +375,7 @@ export class TypeChecker extends Visitor {
     this.visit(node.condition, param);
     const consequentType = this.visit(node.consequent, param) || ANY;
     const alternateType = this.visit(node.alternate, param) || ANY;
-    if (consequentType.kind === alternateType.kind) {
-      return consequentType;
-    }
-    return ANY;
+    return mergeTypes(consequentType, alternateType);
   }
 
   visitTypeofExpr(node, param) {
