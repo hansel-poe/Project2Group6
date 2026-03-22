@@ -47,9 +47,10 @@ export class TypeChecker extends Visitor {
     if (node.target.name) {
       const existing = param.lookup(node.target.name);
       if (!existing) {
-        this.result.errors.push(
-          new TypeCheckError(`Undefined variable ${node.target.name}`, node.line)
-        );
+        // Implicit global — define in the root scope (matches JS non-strict behavior)
+        let root = param;
+        while (root.parent) root = root.parent;
+        root.define(node.target.name, valueType);
       } else {
         const success = param.assign(node.target.name, valueType);
         if (!success) {

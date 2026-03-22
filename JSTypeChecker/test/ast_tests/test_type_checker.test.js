@@ -6,7 +6,13 @@
 import { describe, test, expect } from "@jest/globals";
 import { parse, JSSyntaxError } from "../../src/parser/parse_to_ast.js";
 import { TypeChecker } from "../../src/ast/type_checker.js";
-import { mergeTypes, NUMBER, STRING, BOOLEAN, ANY } from "../../src/ast/program.js";
+import {
+  mergeTypes,
+  NUMBER,
+  STRING,
+  BOOLEAN,
+  ANY,
+} from "../../src/ast/program.js";
 
 function runTypeChecker(code) {
   const program = parse(code);
@@ -60,11 +66,11 @@ describe("Assignment & Lookup", () => {
     expect(result.errors).toHaveLength(0);
   });
 
-  test("assign to undefined variable errors", () => {
+  test("assign to undeclared variable creates implicit global", () => {
     const result = runTypeChecker(`
       x = 5;
     `);
-    expect(result.errors.length).toBeGreaterThan(0);
+    expect(result.errors).toHaveLength(0);
   });
 });
 
@@ -74,7 +80,7 @@ describe("Scoping", () => {
       if (true) {
         let x = 5;
       }
-      x = 10;
+      let y = x;
     `);
 
     expect(result.errors.length).toBeGreaterThan(0);
@@ -101,7 +107,7 @@ describe("mergeTypes", () => {
     const result = mergeTypes(NUMBER, STRING);
     expect(result.kind).toBe("union");
     expect(result.unionTypes).toHaveLength(2);
-    const kinds = result.unionTypes.map(t => t.kind);
+    const kinds = result.unionTypes.map((t) => t.kind);
     expect(kinds).toContain("number");
     expect(kinds).toContain("string");
   });
@@ -116,7 +122,7 @@ describe("mergeTypes", () => {
     const result = mergeTypes(union, BOOLEAN);
     expect(result.kind).toBe("union");
     expect(result.unionTypes).toHaveLength(3);
-    const kinds = result.unionTypes.map(t => t.kind);
+    const kinds = result.unionTypes.map((t) => t.kind);
     expect(kinds).toContain("number");
     expect(kinds).toContain("string");
     expect(kinds).toContain("boolean");
@@ -135,7 +141,7 @@ describe("mergeTypes", () => {
     const result = mergeTypes(union1, union2);
     expect(result.kind).toBe("union");
     expect(result.unionTypes).toHaveLength(3);
-    const kinds = result.unionTypes.map(t => t.kind);
+    const kinds = result.unionTypes.map((t) => t.kind);
     expect(kinds).toContain("number");
     expect(kinds).toContain("string");
     expect(kinds).toContain("boolean");
