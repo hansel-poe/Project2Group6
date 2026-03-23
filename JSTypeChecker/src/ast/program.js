@@ -128,6 +128,15 @@ export class TypeEnvironment {
     }
   }
 
+  /**
+   * Check if a variable is defined in the root (global) scope.
+   */
+  isDefinedInRoot(name) {
+    let root = this;
+    while (root.parent) root = root.parent;
+    return name in root.bindings;
+  }
+
   childScope() {
     return new TypeEnvironment(this);
   }
@@ -187,11 +196,25 @@ export class TypeCheckError {
   }
 }
 
+/**
+ * Check if two types match (same kind, accounting for unions and any).
+ */
+export function typesMatch(a, b) {
+  if (a.kind === "any" || b.kind === "any") return true;
+  if (a === b) return true;
+  const aKinds = getKinds(a);
+  const bKinds = getKinds(b);
+  if (aKinds.length !== bKinds.length) return false;
+  const bSet = new Set(bKinds);
+  return aKinds.every(k => bSet.has(k));
+}
+
 export class AnalysisResult {
   constructor() {
     this.errors = [];
     this.warnings = [];
     this.typeMap = {};
+    this.typeFlows = {};  // { variableName: [{ line, type }] }
   }
 
   get ok() {

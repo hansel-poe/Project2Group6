@@ -65,6 +65,7 @@ export function runSource(source) {
     errors: result.errors,
     warnings: result.warnings,
     types: result.typeMap,
+    typeFlows: result.typeFlows,
     ok: result.ok,
   };
 }
@@ -100,6 +101,16 @@ export function main() {
 
     if (result.ok && result.warnings.length === 0) {
       console.log("No type errors or warnings found.");
+    }
+
+    if (Object.keys(result.typeFlows).length > 0) {
+      console.log("\n=== TypeFlow Graphs (global variables) ===\n");
+      for (const [name, flows] of Object.entries(result.typeFlows)) {
+        console.log(`  ${name}:`);
+        for (const { line, type } of flows) {
+          console.log(`    line ${line} → ${type}`);
+        }
+      }
     }
   } catch (e) {
     if (e instanceof JSSyntaxError) {

@@ -74,6 +74,17 @@ export class ForStatement extends Node {
   accept(visitor, param) { return visitor.visitForStatement(this, param); }
 }
 
+export class TryStatement extends Node {
+  constructor(block, handler, finalizer, line) {
+    super();
+    this.block = block;       // Node[]
+    this.handler = handler;   // { param: string|null, body: Node[] } | null
+    this.finalizer = finalizer; // Node[] | null
+    this.line = line;
+  }
+  accept(visitor, param) { return visitor.visitTryStatement(this, param); }
+}
+
 export class ExpressionStatement extends Node {
   constructor(expression, line) {
     super();

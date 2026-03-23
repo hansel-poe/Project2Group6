@@ -2,7 +2,7 @@ import { Visitor } from "../libs/visitor.js";
 import {
   AnalysisResult, TypeCheckError, TypeEnvironment, TypeInfo,
   NUMBER, STRING, BOOLEAN, NULL, UNDEFINED, ANY, VOID,
-  mergeTypes, getKinds,
+  mergeTypes, getKinds, typesMatch,
 } from "./program.js";
 
 /**
@@ -13,12 +13,90 @@ export class TypeChecker extends Visitor {
     super();
     this.result = new AnalysisResult();
     this.currentReturnType = null;
+    this.inFunctionScope = false;
   }
 
   check(program) {
     const globalEnv = new TypeEnvironment();
+    this._defineBuiltins(globalEnv);
     this.visit(program, globalEnv);
     return this.result;
+  }
+
+  _defineBuiltins(env) {
+    const func = (paramTypes, returnType) =>
+      new TypeInfo({ kind: "function", paramTypes, returnType });
+
+    // Global functions
+    env.define("prompt", func([STRING], STRING));
+    env.define("alert", func([ANY], UNDEFINED));
+    env.define("parseInt", func([STRING], NUMBER));
+    env.define("parseFloat", func([STRING], NUMBER));
+    env.define("isNaN", func([ANY], BOOLEAN));
+    env.define("isFinite", func([ANY], BOOLEAN));
+
+    // console
+    env.define("console", new TypeInfo({ kind: "object", properties: {
+      log: func([ANY], UNDEFINED),
+      error: func([ANY], UNDEFINED),
+      warn: func([ANY], UNDEFINED),
+      info: func([ANY], UNDEFINED),
+    }}));
+
+    // Math
+    env.define("Math", new TypeInfo({ kind: "object", properties: {
+      PI: NUMBER, E: NUMBER,
+      floor: func([NUMBER], NUMBER),
+      ceil: func([NUMBER], NUMBER),
+      round: func([NUMBER], NUMBER),
+      random: func([], NUMBER),
+      abs: func([NUMBER], NUMBER),
+      max: func([NUMBER, NUMBER], NUMBER),
+      min: func([NUMBER, NUMBER], NUMBER),
+      sqrt: func([NUMBER], NUMBER),
+      pow: func([NUMBER, NUMBER], NUMBER),
+    }}));
+
+    // JSON
+    env.define("JSON", new TypeInfo({ kind: "object", properties: {
+      stringify: func([ANY], STRING),
+      parse: func([STRING], ANY),
+    }}));
+
+    // Constructors
+    env.define("Array", func([], new TypeInfo({ kind: "array", elementType: ANY })));
+    env.define("Object", func([], new TypeInfo({ kind: "object" })));
+    env.define("Date", func([], new TypeInfo({ kind: "object" })));
+    env.define("RegExp", func([STRING], new TypeInfo({ kind: "object" })));
+    env.define("Error", func([STRING], new TypeInfo({ kind: "object" })));
+    env.define("Map", func([], new TypeInfo({ kind: "object" })));
+    env.define("Set", func([], new TypeInfo({ kind: "object" })));
+    env.define("String", func([ANY], STRING));
+    env.define("Number", func([ANY], NUMBER));
+    env.define("Boolean", func([ANY], BOOLEAN));
+  }
+
+  /**
+   * Record a type-flow entry for a global variable.
+   */
+  _recordTypeFlow(name, line, type, env) {
+    if (env.isDefinedInRoot(name)) {
+      if (!this.result.typeFlows[name]) {
+        this.result.typeFlows[name] = [];
+      }
+      this.result.typeFlows[name].push({ line, type: String(type) });
+    }
+  }
+
+  /**
+   * Report a type mismatch. Error if in global context, warning if in function.
+   */
+  _reportMismatch(message, line) {
+    if (this.inFunctionScope) {
+      this.result.warnings.push(`${message} at line ${line}`);
+    } else {
+      this.result.errors.push(new TypeCheckError(message, line));
+    }
   }
 
   // --- Statement visitors ---
@@ -39,6 +117,7 @@ export class TypeChecker extends Visitor {
       type = this.visit(node.init, param) || UNDEFINED;
     }
     param.define(node.name, type, node.kind === "const");
+    this._recordTypeFlow(node.name, node.line, type, param);
   }
 
   visitAssignment(node, param) {
@@ -59,6 +138,7 @@ export class TypeChecker extends Visitor {
           );
         }
       }
+      this._recordTypeFlow(node.target.name, node.line, valueType, param);
     }
 
     return valueType;
@@ -72,7 +152,9 @@ export class TypeChecker extends Visitor {
     }
 
     const prevReturn = this.currentReturnType;
+    const prevInFunc = this.inFunctionScope;
     this.currentReturnType = VOID;
+    this.inFunctionScope = true;
 
     for (const stmt of node.body) {
       this.visit(stmt, funcEnv);
@@ -80,6 +162,7 @@ export class TypeChecker extends Visitor {
 
     const returnType = this.currentReturnType;
     this.currentReturnType = prevReturn;
+    this.inFunctionScope = prevInFunc;
 
     const funcType = new TypeInfo({
       kind: "function",
@@ -189,6 +272,26 @@ export class TypeChecker extends Visitor {
     }
   }
 
+  visitTryStatement(node, param) {
+    for (const stmt of node.block) {
+      this.visit(stmt, param);
+    }
+    if (node.handler) {
+      const catchEnv = param.childScope();
+      if (node.handler.param) {
+        catchEnv.define(node.handler.param, ANY);
+      }
+      for (const stmt of node.handler.body) {
+        this.visit(stmt, catchEnv);
+      }
+    }
+    if (node.finalizer) {
+      for (const stmt of node.finalizer) {
+        this.visit(stmt, param);
+      }
+    }
+  }
+
   visitExpressionStatement(node, param) {
     return this.visit(node.expression, param);
   }
@@ -199,47 +302,47 @@ export class TypeChecker extends Visitor {
     const leftType = this.visit(node.left, param) || ANY;
     const rightType = this.visit(node.right, param) || ANY;
 
-    const leftKinds = getKinds(leftType);
-    const rightKinds = getKinds(rightType);
+    // Check for type mismatch on any binary op
+    if (!typesMatch(leftType, rightType)) {
+      this._reportMismatch(
+        `Type mismatch in '${node.op}': ${leftType} ${node.op} ${rightType}`,
+        node.line
+      );
+    }
 
-    // Addition: number+number or string+string ok, mixed types warn
+    // Determine return type based on operator category
+
+    // String concatenation with +
     if (node.op === "+") {
-      const allLeftNum = leftKinds.every(k => k === "number" || k === "any");
-      const allLeftStr = leftKinds.every(k => k === "string" || k === "any");
-      const allRightNum = rightKinds.every(k => k === "number" || k === "any");
-      const allRightStr = rightKinds.every(k => k === "string" || k === "any");
-
-      if (!((allLeftNum && allRightNum) || (allLeftStr && allRightStr))) {
-        this.result.warnings.push(
-          `Mixed types in + operation: ${leftType} + ${rightType} at line ${node.line}`
-        );
+      const leftKinds = getKinds(leftType);
+      const rightKinds = getKinds(rightType);
+      if (leftKinds.includes("string") || rightKinds.includes("string")) {
+        return STRING;
       }
-      if (allLeftStr || allRightStr) return STRING;
-      if (allLeftNum && allRightNum) return NUMBER;
+      if (leftKinds.every(k => k === "number" || k === "any") &&
+          rightKinds.every(k => k === "number" || k === "any")) {
+        return NUMBER;
+      }
       return mergeTypes(leftType, rightType);
     }
 
-    // Arithmetic: both operands must be numbers
+    // Arithmetic
     if (["-", "*", "/", "%"].includes(node.op)) {
-      if (!leftKinds.every(k => k === "number" || k === "any")) {
-        this.result.errors.push(
-          new TypeCheckError(`Left operand of ${node.op} must be number, got ${leftType}`, node.line)
-        );
-      }
-      if (!rightKinds.every(k => k === "number" || k === "any")) {
-        this.result.errors.push(
-          new TypeCheckError(`Right operand of ${node.op} must be number, got ${rightType}`, node.line)
-        );
-      }
       return NUMBER;
     }
 
-    // Comparison operators
-    if (["===", "!==", "<", ">", "<=", ">=", "==", "!="].includes(node.op)) {
+    // Bitwise
+    if (["|", "^", "&", "<<", ">>", ">>>"].includes(node.op)) {
+      return NUMBER;
+    }
+
+    // Comparison / relational / equality
+    if (["===", "!==", "==", "!=", "<", ">", "<=", ">=",
+         "in", "instanceof"].includes(node.op)) {
       return BOOLEAN;
     }
 
-    // Logical operators
+    // Logical
     if (node.op === "&&" || node.op === "||") {
       return mergeTypes(leftType, rightType);
     }
@@ -255,8 +358,9 @@ export class TypeChecker extends Visitor {
     }
     if (node.op === "-") {
       if (operandType.kind !== "number" && operandType.kind !== "any") {
-        this.result.errors.push(
-          new TypeCheckError(`Operand of unary - must be number, got ${operandType}`, node.line)
+        this._reportMismatch(
+          `Operand of unary '-' must be number, got ${operandType}`,
+          node.line
         );
       }
       return NUMBER;
@@ -279,6 +383,14 @@ export class TypeChecker extends Visitor {
       );
     }
     return ANY;
+  }
+
+  visitNewExpr(node, param) {
+    const calleeType = this.visit(node.callee, param) || ANY;
+    for (const arg of node.args) {
+      this.visit(arg, param);
+    }
+    return new TypeInfo({ kind: "object" });
   }
 
   visitMemberExpr(node, param) {
@@ -351,7 +463,9 @@ export class TypeChecker extends Visitor {
     }
 
     const prevReturn = this.currentReturnType;
+    const prevInFunc = this.inFunctionScope;
     this.currentReturnType = VOID;
+    this.inFunctionScope = true;
 
     if (Array.isArray(node.body)) {
       for (const stmt of node.body) {
@@ -364,6 +478,7 @@ export class TypeChecker extends Visitor {
 
     const returnType = this.currentReturnType;
     this.currentReturnType = prevReturn;
+    this.inFunctionScope = prevInFunc;
 
     return new TypeInfo({
       kind: "function",

@@ -26,14 +26,25 @@ describe("BinaryExprTypeChecking", () => {
     expect(result.errors).toHaveLength(0);
   });
 
-  test("number + string gives warning", () => {
+  test("number + string is type mismatch error at global scope", () => {
     const result = runTypeChecker("let x = 5 + 'hi';");
-    expect(result.warnings.length).toBeGreaterThan(0);
+    expect(result.errors.length).toBeGreaterThan(0);
+    expect(result.errors[0].message).toMatch(/Type mismatch/);
   });
 
-  test("number - string is error", () => {
+  test("number + string is warning inside function", () => {
+    const result = runTypeChecker(`
+      function f() { return 5 + 'hi'; }
+    `);
+    expect(result.errors).toHaveLength(0);
+    expect(result.warnings.length).toBeGreaterThan(0);
+    expect(result.warnings[0]).toMatch(/Type mismatch/);
+  });
+
+  test("number - string is type mismatch error", () => {
     const result = runTypeChecker("let x = 5 - 'hi';");
     expect(result.errors.length).toBeGreaterThan(0);
+    expect(result.errors[0].message).toMatch(/Type mismatch/);
   });
 });
 
@@ -148,6 +159,36 @@ describe("mergeTypes", () => {
   });
 });
 
+describe("Destructuring", () => {
+  test("object destructuring infers property types from known object", () => {
+    const result = runTypeChecker(`
+      let obj = { x: 5, y: "hello" };
+      const { x, y } = obj;
+      let z = x + 1;
+    `);
+    // x should be inferred as number (from obj.x), so x + 1 is ok
+    expect(result.errors).toHaveLength(0);
+  });
+
+  test("object destructuring type mismatch detected", () => {
+    const result = runTypeChecker(`
+      let obj = { x: 5, y: "hello" };
+      const { x, y } = obj;
+      let z = y - 1;
+    `);
+    // y is string (from obj.y), so y - 1 is a type mismatch
+    expect(result.errors.length).toBeGreaterThan(0);
+    expect(result.errors[0].message).toMatch(/Type mismatch/);
+  });
+
+  test("array destructuring creates undefined-typed vars", () => {
+    const result = runTypeChecker(`
+      const [a, b] = [1, 2];
+    `);
+    expect(result.errors).toHaveLength(0);
+  });
+});
+
 describe("UnionTypes", () => {
   test("if/else assigns different types produces union", () => {
     const result = runTypeChecker(`
@@ -228,7 +269,7 @@ describe("UnionTypes", () => {
     expect(result.errors).toHaveLength(0);
   });
 
-  test("union + number gives mixed type warning", () => {
+  test("union + number is type mismatch at global scope", () => {
     const result = runTypeChecker(`
       let x = 5;
       if (true) {
@@ -236,8 +277,8 @@ describe("UnionTypes", () => {
       }
       let y = x + 1;
     `);
-    expect(result.warnings.length).toBeGreaterThan(0);
-    expect(result.warnings[0]).toMatch(/Mixed types/);
+    expect(result.errors.length).toBeGreaterThan(0);
+    expect(result.errors[0].message).toMatch(/Type mismatch/);
   });
 
   test("nested ifs merge unions correctly", () => {
@@ -256,7 +297,7 @@ describe("UnionTypes", () => {
     `);
     expect(result.errors.length).toBeGreaterThan(0);
     const msg = result.errors[0].message;
-    expect(msg).toMatch(/must be number/);
+    expect(msg).toMatch(/Type mismatch/);
     expect(msg).toMatch(/string/);
     expect(msg).toMatch(/boolean/);
   });

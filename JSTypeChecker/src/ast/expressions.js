@@ -130,6 +130,16 @@ export class ArrowFunction extends Node {
   accept(visitor, param) { return visitor.visitArrowFunction(this, param); }
 }
 
+export class NewExpr extends Node {
+  constructor(callee, args, line) {
+    super();
+    this.callee = callee;
+    this.args = args;
+    this.line = line;
+  }
+  accept(visitor, param) { return visitor.visitNewExpr(this, param); }
+}
+
 export class TernaryExpr extends Node {
   constructor(condition, consequent, alternate, line) {
     super();

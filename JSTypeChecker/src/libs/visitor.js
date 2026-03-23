@@ -15,6 +15,7 @@ export class Visitor {
   visitIfStatement(node, param) { throw new Error("visitIfStatement not implemented"); }
   visitWhileStatement(node, param) { throw new Error("visitWhileStatement not implemented"); }
   visitForStatement(node, param) { throw new Error("visitForStatement not implemented"); }
+  visitTryStatement(node, param) { throw new Error("visitTryStatement not implemented"); }
   visitExpressionStatement(node, param) { throw new Error("visitExpressionStatement not implemented"); }
 
   // --- Expression visitors ---
@@ -31,6 +32,7 @@ export class Visitor {
   visitArrayLiteral(node, param) { throw new Error("visitArrayLiteral not implemented"); }
   visitObjectLiteral(node, param) { throw new Error("visitObjectLiteral not implemented"); }
   visitArrowFunction(node, param) { throw new Error("visitArrowFunction not implemented"); }
+  visitNewExpr(node, param) { throw new Error("visitNewExpr not implemented"); }
   visitTernaryExpr(node, param) { throw new Error("visitTernaryExpr not implemented"); }
   visitTypeofExpr(node, param) { throw new Error("visitTypeofExpr not implemented"); }
 }
