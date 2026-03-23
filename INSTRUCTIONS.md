@@ -13,6 +13,7 @@ npm install
 ```
 
 For Windows:
+
 ```bash
 npm install -g win-node-env
 ```
@@ -22,7 +23,7 @@ npm install -g win-node-env
 From the project root:
 
 ```bash
-npm start
+npm run dev
 ```
 
 This reads `JSTypeChecker/input.js` and runs the type checker against it.
