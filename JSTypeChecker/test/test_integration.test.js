@@ -169,15 +169,15 @@ describe("Error vs Warning scope", () => {
     expect(result.errors[0].message).toMatch(/Type mismatch/);
   });
 
-  test("type mismatch inside function is warning", () => {
+  test("type mismatch inside function is error", () => {
     const result = runSource(`
       function f() {
         let x = 5 - true;
       }
     `);
-    expect(result.ok).toBe(true);
-    expect(result.warnings.length).toBeGreaterThan(0);
-    expect(result.warnings[0]).toMatch(/Type mismatch/);
+    expect(result.ok).toBe(false);
+    expect(result.errors.length).toBeGreaterThan(0);
+    expect(result.errors[0].message).toMatch(/Type mismatch/);
   });
 });
 

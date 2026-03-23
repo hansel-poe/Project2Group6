@@ -166,7 +166,7 @@ export function buildFlowGraph(
             nodes.push(makeMergeNode(nodeId, le, 40, y));
             addEdge(prevNodeId, nodeId);
             prevNodeId = nodeId;
-            y += 140;
+            y += 120 + (le.branches || []).length * 30;
           } else {
             nodes.push(makeFlowNode(nodeId, le, 40, y, true, false));
             addEdge(prevNodeId, nodeId);
@@ -298,7 +298,7 @@ export function buildFlowGraph(
           });
           for (const lid of lastNodeIds) addEdge(lid, mergeId);
           prevNodeId = mergeId;
-          y += 140;
+          y += 120 + mergeBranches.length * 30;
         } else {
           prevNodeId = lastNodeIds[lastNodeIds.length - 1];
         }
@@ -317,7 +317,7 @@ export function buildFlowGraph(
           nodes.push(makeMergeNode(mergeId, outerMerge, 0, y));
           addEdge(prevNodeId, mergeId);
           prevNodeId = mergeId;
-          y += 140;
+          y += 120 + (outerMerge.branches || []).length * 30;
         }
       }
       continue;
@@ -329,7 +329,7 @@ export function buildFlowGraph(
       addEdge(prevNodeId, nodeId);
       prevNodeId = nodeId;
       i++;
-      y += 140;
+      y += 120 + (entry.branches || []).length * 30;
       continue;
     }
 

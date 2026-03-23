@@ -158,14 +158,10 @@ export class TypeChecker extends Visitor {
   }
 
   /**
-   * Report a type mismatch. Error if in global context, warning if in function.
+   * Report a type mismatch as an error regardless of scope.
    */
   _reportMismatch(message, line) {
-    if (this.inFunctionScope) {
-      this.result.warnings.push(`${message} at line ${line}`);
-    } else {
-      this.result.errors.push(new TypeCheckError(message, line));
-    }
+    this.result.errors.push(new TypeCheckError(message, line));
   }
 
   // --- Statement visitors ---

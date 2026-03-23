@@ -117,4 +117,39 @@ console.log(b instanceof Color);
 console.log(typeof b);
 `,
   },
+  {
+    name: "Case 7: Loops & recursion",
+    code: `function exampleLoop() {
+  sum = 0;
+  for (let i = 0; i < 5; i++) {
+    if (i === 3) {
+      try {
+        sum += 5 + "apple";
+      } catch (e) {
+        console.log("Error on iteration " + i + ": " + e.message);
+      }
+    } else {
+      sum += i;
+    }
+  }
+}
+
+function recursiveSum(i = 0, sum = 0) {
+  if (i === 3) {
+    try {
+      sum += 5 + "banana";
+    } catch (e) {
+      console.log("Error on recursion " + i + ": " + e.message);
+    }
+  } else {
+    sum += i;
+  }
+
+  if (i < 4) {
+    return recursiveSum(i + 1, sum);
+  }
+  return sum;
+}
+`,
+  },
 ];

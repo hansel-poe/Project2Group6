@@ -32,13 +32,12 @@ describe("BinaryExprTypeChecking", () => {
     expect(result.errors[0].message).toMatch(/Type mismatch/);
   });
 
-  test("number + string is warning inside function", () => {
+  test("number + string is error inside function", () => {
     const result = runTypeChecker(`
       function f() { return 5 + 'hi'; }
     `);
-    expect(result.errors).toHaveLength(0);
-    expect(result.warnings.length).toBeGreaterThan(0);
-    expect(result.warnings[0]).toMatch(/Type mismatch/);
+    expect(result.errors.length).toBeGreaterThan(0);
+    expect(result.errors[0].message).toMatch(/Type mismatch/);
   });
 
   test("number - string is type mismatch error", () => {
