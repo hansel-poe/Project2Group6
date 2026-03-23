@@ -1,8 +1,19 @@
 import { Visitor } from "../libs/visitor.js";
 import {
-  AnalysisResult, TypeCheckError, TypeEnvironment, TypeInfo,
-  NUMBER, STRING, BOOLEAN, NULL, UNDEFINED, ANY, VOID,
-  mergeTypes, getKinds, typesMatch,
+  AnalysisResult,
+  TypeCheckError,
+  TypeEnvironment,
+  TypeInfo,
+  NUMBER,
+  STRING,
+  BOOLEAN,
+  NULL,
+  UNDEFINED,
+  ANY,
+  VOID,
+  mergeTypes,
+  getKinds,
+  typesMatch,
 } from "./program.js";
 
 /**
@@ -14,6 +25,9 @@ export class TypeChecker extends Visitor {
     this.result = new AnalysisResult();
     this.currentReturnType = null;
     this.inFunctionScope = false;
+    this.loopDepth = 0;
+    this.currentLoopLine = null;
+    this.currentBranchContext = null;
   }
 
   check(program) {
@@ -36,35 +50,57 @@ export class TypeChecker extends Visitor {
     env.define("isFinite", func([ANY], BOOLEAN));
 
     // console
-    env.define("console", new TypeInfo({ kind: "object", properties: {
-      log: func([ANY], UNDEFINED),
-      error: func([ANY], UNDEFINED),
-      warn: func([ANY], UNDEFINED),
-      info: func([ANY], UNDEFINED),
-    }}));
+    env.define(
+      "console",
+      new TypeInfo({
+        kind: "object",
+        properties: {
+          log: func([ANY], UNDEFINED),
+          error: func([ANY], UNDEFINED),
+          warn: func([ANY], UNDEFINED),
+          info: func([ANY], UNDEFINED),
+        },
+      }),
+    );
 
     // Math
-    env.define("Math", new TypeInfo({ kind: "object", properties: {
-      PI: NUMBER, E: NUMBER,
-      floor: func([NUMBER], NUMBER),
-      ceil: func([NUMBER], NUMBER),
-      round: func([NUMBER], NUMBER),
-      random: func([], NUMBER),
-      abs: func([NUMBER], NUMBER),
-      max: func([NUMBER, NUMBER], NUMBER),
-      min: func([NUMBER, NUMBER], NUMBER),
-      sqrt: func([NUMBER], NUMBER),
-      pow: func([NUMBER, NUMBER], NUMBER),
-    }}));
+    env.define(
+      "Math",
+      new TypeInfo({
+        kind: "object",
+        properties: {
+          PI: NUMBER,
+          E: NUMBER,
+          floor: func([NUMBER], NUMBER),
+          ceil: func([NUMBER], NUMBER),
+          round: func([NUMBER], NUMBER),
+          random: func([], NUMBER),
+          abs: func([NUMBER], NUMBER),
+          max: func([NUMBER, NUMBER], NUMBER),
+          min: func([NUMBER, NUMBER], NUMBER),
+          sqrt: func([NUMBER], NUMBER),
+          pow: func([NUMBER, NUMBER], NUMBER),
+        },
+      }),
+    );
 
     // JSON
-    env.define("JSON", new TypeInfo({ kind: "object", properties: {
-      stringify: func([ANY], STRING),
-      parse: func([STRING], ANY),
-    }}));
+    env.define(
+      "JSON",
+      new TypeInfo({
+        kind: "object",
+        properties: {
+          stringify: func([ANY], STRING),
+          parse: func([STRING], ANY),
+        },
+      }),
+    );
 
     // Constructors
-    env.define("Array", func([], new TypeInfo({ kind: "array", elementType: ANY })));
+    env.define(
+      "Array",
+      func([], new TypeInfo({ kind: "array", elementType: ANY })),
+    );
     env.define("Object", func([], new TypeInfo({ kind: "object" })));
     env.define("Date", func([], new TypeInfo({ kind: "object" })));
     env.define("RegExp", func([STRING], new TypeInfo({ kind: "object" })));
@@ -84,7 +120,40 @@ export class TypeChecker extends Visitor {
       if (!this.result.typeFlows[name]) {
         this.result.typeFlows[name] = [];
       }
-      this.result.typeFlows[name].push({ line, type: String(type) });
+      const entry = { line, type: String(type) };
+      if (this.loopDepth > 0) {
+        entry.context = "loop";
+        entry.loopLine = this.currentLoopLine;
+      }
+      if (this.currentBranchContext) {
+        entry.branch = this.currentBranchContext.type;
+        entry.branchLine = this.currentBranchContext.line;
+      }
+      this.result.typeFlows[name].push(entry);
+    }
+  }
+
+  /**
+   * Record a merge-point flow entry (after if/else or loop merges).
+   * Recorded at the current loop depth so merges inside outer loops
+   * are grouped correctly, while loop-own merges (recorded after
+   * loopDepth is restored) appear outside the loop block.
+   */
+  _recordMergeFlow(name, line, mergedType, branches, env) {
+    if (env.isDefinedInRoot(name)) {
+      if (!this.result.typeFlows[name]) {
+        this.result.typeFlows[name] = [];
+      }
+      const entry = {
+        line,
+        type: String(mergedType),
+        context: "merge",
+        branches,
+      };
+      if (this.loopDepth > 0) {
+        entry.loopLine = this.currentLoopLine;
+      }
+      this.result.typeFlows[name].push(entry);
     }
   }
 
@@ -104,7 +173,7 @@ export class TypeChecker extends Visitor {
   visitProgram(node, param) {
     for (const stmt of node.statements) {
       if (Array.isArray(stmt)) {
-        stmt.forEach(s => this.visit(s, param));
+        stmt.forEach((s) => this.visit(s, param));
       } else {
         this.visit(stmt, param);
       }
@@ -134,7 +203,10 @@ export class TypeChecker extends Visitor {
         const success = param.assign(node.target.name, valueType);
         if (!success) {
           this.result.errors.push(
-            new TypeCheckError(`Cannot assign to const ${node.target.name}`, node.line)
+            new TypeCheckError(
+              `Cannot assign to const ${node.target.name}`,
+              node.line,
+            ),
           );
         }
       }
@@ -188,7 +260,10 @@ export class TypeChecker extends Visitor {
     // Snapshot bindings before branches
     const before = param.snapshotChain();
 
-    // Visit then-branch
+    // Visit then-branch with branch context
+    const prevBranch = this.currentBranchContext;
+    this.currentBranchContext = { type: "if-then", line: node.line };
+
     const thenEnv = param.childScope();
     for (const stmt of node.thenBlock) {
       this.visit(stmt, thenEnv);
@@ -198,7 +273,9 @@ export class TypeChecker extends Visitor {
     // Restore to pre-branch state
     param.restoreChain(before);
 
-    // Visit else-branch (if present)
+    // Visit else-branch with branch context
+    this.currentBranchContext = { type: "if-else", line: node.line };
+
     if (node.elseBlock) {
       const elseEnv = param.childScope();
       for (const stmt of node.elseBlock) {
@@ -207,17 +284,39 @@ export class TypeChecker extends Visitor {
     }
     const afterElse = param.allBindings();
 
+    // Restore previous branch context
+    this.currentBranchContext = prevBranch;
+
     // Merge types for variables that differ between branches
     for (const name of Object.keys(afterThen)) {
       const thenType = afterThen[name];
       const elseType = afterElse[name];
       if (thenType && elseType && thenType !== elseType) {
-        param.setType(name, mergeTypes(thenType, elseType));
+        const merged = mergeTypes(thenType, elseType);
+        param.setType(name, merged);
+        this._recordMergeFlow(
+          name,
+          node.line,
+          merged,
+          [
+            { label: "if-branch", type: String(thenType) },
+            {
+              label: node.elseBlock ? "else-branch" : "unchanged",
+              type: String(elseType),
+            },
+          ],
+          param,
+        );
       }
     }
   }
 
   visitWhileStatement(node, param) {
+    const prevLoopDepth = this.loopDepth;
+    const prevLoopLine = this.currentLoopLine;
+    this.loopDepth++;
+    this.currentLoopLine = node.line;
+
     this.visit(node.condition, param);
 
     const before = param.snapshotChain();
@@ -231,16 +330,42 @@ export class TypeChecker extends Visitor {
 
     // Restore and merge: loop may execute 0 or more times
     param.restoreChain(before);
+    const mergedVars = [];
     for (const name of Object.keys(afterBody)) {
       const beforeType = beforeBindings[name];
       const afterType = afterBody[name];
       if (beforeType && afterType && beforeType !== afterType) {
-        param.setType(name, mergeTypes(beforeType, afterType));
+        const merged = mergeTypes(beforeType, afterType);
+        param.setType(name, merged);
+        mergedVars.push({ name, merged, beforeType, afterType });
       }
+    }
+
+    // Restore loop depth before recording merges so the merge entry
+    // appears outside the loop block in the flow graph
+    this.loopDepth = prevLoopDepth;
+    this.currentLoopLine = prevLoopLine;
+
+    for (const { name, merged, beforeType, afterType } of mergedVars) {
+      this._recordMergeFlow(
+        name,
+        node.line,
+        merged,
+        [
+          { label: "before loop", type: String(beforeType) },
+          { label: "loop body", type: String(afterType) },
+        ],
+        param,
+      );
     }
   }
 
   visitForStatement(node, param) {
+    const prevLoopDepth = this.loopDepth;
+    const prevLoopLine = this.currentLoopLine;
+    this.loopDepth++;
+    this.currentLoopLine = node.line;
+
     const forEnv = param.childScope();
     if (node.init) {
       this.visit(node.init, forEnv);
@@ -263,12 +388,33 @@ export class TypeChecker extends Visitor {
 
     // Restore and merge: loop may execute 0 or more times
     forEnv.restoreChain(before);
+    const mergedVars = [];
     for (const name of Object.keys(afterBody)) {
       const beforeType = beforeBindings[name];
       const afterType = afterBody[name];
       if (beforeType && afterType && beforeType !== afterType) {
-        forEnv.setType(name, mergeTypes(beforeType, afterType));
+        const merged = mergeTypes(beforeType, afterType);
+        forEnv.setType(name, merged);
+        mergedVars.push({ name, merged, beforeType, afterType });
       }
+    }
+
+    // Restore loop depth before recording merges so the merge entry
+    // appears outside the loop block in the flow graph
+    this.loopDepth = prevLoopDepth;
+    this.currentLoopLine = prevLoopLine;
+
+    for (const { name, merged, beforeType, afterType } of mergedVars) {
+      this._recordMergeFlow(
+        name,
+        node.line,
+        merged,
+        [
+          { label: "before loop", type: String(beforeType) },
+          { label: "loop body", type: String(afterType) },
+        ],
+        param,
+      );
     }
   }
 
@@ -302,11 +448,16 @@ export class TypeChecker extends Visitor {
     const leftType = this.visit(node.left, param) || ANY;
     const rightType = this.visit(node.right, param) || ANY;
 
-    // Check for type mismatch on any binary op
-    if (!typesMatch(leftType, rightType)) {
+    // Check for type mismatch on any binary op (skip operators that
+    // intentionally take different types on each side)
+    if (
+      node.op !== "instanceof" &&
+      node.op !== "in" &&
+      !typesMatch(leftType, rightType)
+    ) {
       this._reportMismatch(
         `Type mismatch in '${node.op}': ${leftType} ${node.op} ${rightType}`,
-        node.line
+        node.line,
       );
     }
 
@@ -316,12 +467,30 @@ export class TypeChecker extends Visitor {
     if (node.op === "+") {
       const leftKinds = getKinds(leftType);
       const rightKinds = getKinds(rightType);
-      if (leftKinds.includes("string") || rightKinds.includes("string")) {
+
+      // Both sides are purely string → string
+      if (
+        leftKinds.every((k) => k === "string") &&
+        rightKinds.every((k) => k === "string")
+      ) {
         return STRING;
       }
-      if (leftKinds.every(k => k === "number" || k === "any") &&
-          rightKinds.every(k => k === "number" || k === "any")) {
+      // Both sides are purely number/any → number
+      if (
+        leftKinds.every((k) => k === "number" || k === "any") &&
+        rightKinds.every((k) => k === "number" || k === "any")
+      ) {
         return NUMBER;
+      }
+      // One side is a union containing string (e.g. string | number + number):
+      // if the union resolves to string → string, if number → number.
+      // Result is a union of the possible outcomes.
+      if (leftKinds.includes("string") || rightKinds.includes("string")) {
+        // If either side also includes number, result could be string or number
+        if (leftKinds.includes("number") || rightKinds.includes("number")) {
+          return mergeTypes(STRING, NUMBER);
+        }
+        return STRING;
       }
       return mergeTypes(leftType, rightType);
     }
@@ -337,8 +506,20 @@ export class TypeChecker extends Visitor {
     }
 
     // Comparison / relational / equality
-    if (["===", "!==", "==", "!=", "<", ">", "<=", ">=",
-         "in", "instanceof"].includes(node.op)) {
+    if (
+      [
+        "===",
+        "!==",
+        "==",
+        "!=",
+        "<",
+        ">",
+        "<=",
+        ">=",
+        "in",
+        "instanceof",
+      ].includes(node.op)
+    ) {
       return BOOLEAN;
     }
 
@@ -360,7 +541,7 @@ export class TypeChecker extends Visitor {
       if (operandType.kind !== "number" && operandType.kind !== "any") {
         this._reportMismatch(
           `Operand of unary '-' must be number, got ${operandType}`,
-          node.line
+          node.line,
         );
       }
       return NUMBER;
@@ -379,7 +560,7 @@ export class TypeChecker extends Visitor {
     }
     if (calleeType.kind !== "any") {
       this.result.errors.push(
-        new TypeCheckError(`${calleeType} is not callable`, node.line)
+        new TypeCheckError(`${calleeType} is not callable`, node.line),
       );
     }
     return ANY;
@@ -405,7 +586,7 @@ export class TypeChecker extends Visitor {
     const type = param.lookup(node.name);
     if (!type) {
       this.result.errors.push(
-        new TypeCheckError(`Undefined variable ${node.name}`, node.line)
+        new TypeCheckError(`Undefined variable ${node.name}`, node.line),
       );
       return ANY;
     }
@@ -436,12 +617,14 @@ export class TypeChecker extends Visitor {
     if (node.elements.length === 0) {
       return new TypeInfo({ kind: "array", elementType: ANY });
     }
-    const elementTypes = node.elements.map(el => this.visit(el, param) || ANY);
+    const elementTypes = node.elements.map(
+      (el) => this.visit(el, param) || ANY,
+    );
     const firstKind = elementTypes[0].kind;
-    const allSame = elementTypes.every(t => t.kind === firstKind);
+    const allSame = elementTypes.every((t) => t.kind === firstKind);
     if (!allSame) {
       this.result.warnings.push(
-        `Mixed element types in array at line ${node.line}`
+        `Mixed element types in array at line ${node.line}`,
       );
     }
     return new TypeInfo({ kind: "array", elementType: elementTypes[0] });

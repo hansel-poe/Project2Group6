@@ -1,15 +1,33 @@
 import * as acorn from "acorn";
 import { Program } from "../ast/program.js";
 import {
-  VarDeclaration, Assignment, FunctionDeclaration, ReturnStatement,
-  IfStatement, WhileStatement, ForStatement, ExpressionStatement,
+  VarDeclaration,
+  Assignment,
+  FunctionDeclaration,
+  ReturnStatement,
+  IfStatement,
+  WhileStatement,
+  ForStatement,
+  ExpressionStatement,
   TryStatement,
 } from "../ast/statements.js";
 import {
-  BinaryExpr, UnaryExpr, TypeofExpr, CallExpr, MemberExpr,
-  Identifier, NumberLiteral, StringLiteral, BooleanLiteral,
-  NullLiteral, UndefinedLiteral, ArrayLiteral, ObjectLiteral,
-  ArrowFunction, TernaryExpr, NewExpr,
+  BinaryExpr,
+  UnaryExpr,
+  TypeofExpr,
+  CallExpr,
+  MemberExpr,
+  Identifier,
+  NumberLiteral,
+  StringLiteral,
+  BooleanLiteral,
+  NullLiteral,
+  UndefinedLiteral,
+  ArrayLiteral,
+  ObjectLiteral,
+  ArrowFunction,
+  TernaryExpr,
+  NewExpr,
 } from "../ast/expressions.js";
 
 /**
@@ -30,13 +48,15 @@ export class JSSyntaxError extends Error {
  */
 function extractParamNames(param) {
   if (param.type === "ObjectPattern") {
-    return param.properties.flatMap(prop => {
+    return param.properties.flatMap((prop) => {
       if (prop.type === "RestElement") return extractParamNames(prop.argument);
       return extractParamNames(prop.value);
     });
   }
   if (param.type === "ArrayPattern") {
-    return param.elements.filter(Boolean).flatMap(el => extractParamNames(el));
+    return param.elements
+      .filter(Boolean)
+      .flatMap((el) => extractParamNames(el));
   }
   if (param.type === "AssignmentPattern") return extractParamNames(param.left);
   if (param.type === "RestElement") return extractParamNames(param.argument);
@@ -94,9 +114,14 @@ function convertVariableDeclaration(node) {
         results.push(new VarDeclaration(node.kind, name, null, line));
       }
     } else {
-      results.push(new VarDeclaration(
-        node.kind, decl.id.name, decl.init ? convertNode(decl.init) : null, line,
-      ));
+      results.push(
+        new VarDeclaration(
+          node.kind,
+          decl.id.name,
+          decl.init ? convertNode(decl.init) : null,
+          line,
+        ),
+      );
     }
   }
   return results.length === 1 ? results[0] : results;
@@ -185,12 +210,14 @@ function convertTryStatement(node) {
       body: node.handler.body.body.map(convertNode),
     };
   }
-  const finalizer = node.finalizer ? node.finalizer.body.map(convertNode) : null;
+  const finalizer = node.finalizer
+    ? node.finalizer.body.map(convertNode)
+    : null;
   return new TryStatement(block, handler, finalizer, node.loc.start.line);
 }
 
 function convertClassDeclaration(node) {
-  const ctor = node.body.body.find(m => m.kind === "constructor");
+  const ctor = node.body.body.find((m) => m.kind === "constructor");
   const params = ctor ? ctor.value.params.flatMap(extractParamNames) : [];
   const body = ctor ? convertBlockBody(ctor.value.body) : [];
   return new FunctionDeclaration(
@@ -254,7 +281,12 @@ function convertAssignmentExpression(node) {
   // Desugar x += y → Assignment(x, BinaryExpr(+, x, y))
   const op = node.operator.slice(0, -1); // '+=' → '+'
   const targetForRead = convertNode(node.left);
-  const binary = new BinaryExpr(op, targetForRead, convertNode(node.right), node.loc.start.line);
+  const binary = new BinaryExpr(
+    op,
+    targetForRead,
+    convertNode(node.right),
+    node.loc.start.line,
+  );
   return new Assignment(target, binary, node.loc.start.line);
 }
 
@@ -313,9 +345,10 @@ function convertNewExpression(node) {
 function convertMemberExpression(node) {
   if (node.computed) {
     // b['hp'] or b[0] — property is an expression
-    const prop = node.property.type === "Literal"
-      ? String(node.property.value)
-      : "_computed";
+    const prop =
+      node.property.type === "Literal"
+        ? String(node.property.value)
+        : "_computed";
     return new MemberExpr(convertNode(node.object), prop, node.loc.start.line);
   }
   return new MemberExpr(
@@ -354,7 +387,9 @@ function convertLiteral(node) {
 }
 
 function convertArrayExpression(node) {
-  const elements = node.elements.map(el => el ? convertNode(el) : new UndefinedLiteral(node.loc.start.line));
+  const elements = node.elements.map((el) =>
+    el ? convertNode(el) : new UndefinedLiteral(node.loc.start.line),
+  );
   return new ArrayLiteral(elements, node.loc.start.line);
 }
 
@@ -388,7 +423,7 @@ function convertFunctionExpression(node) {
 }
 
 function convertClassExpression(node) {
-  const ctor = node.body.body.find(m => m.kind === "constructor");
+  const ctor = node.body.body.find((m) => m.kind === "constructor");
   const params = ctor ? ctor.value.params.flatMap(extractParamNames) : [];
   const body = ctor ? convertBlockBody(ctor.value.body) : [];
   return new ArrowFunction(params, body, node.loc.start.line);

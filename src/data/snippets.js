@@ -1,0 +1,120 @@
+export const snippets = [
+  {
+    name: "Case 1: Type mismatch in addition",
+    code: `function add(x, y) {
+  return x + y;
+}
+
+function avg(x, y) {
+  let res = add(x, y) / 2;
+  return res;
+}
+
+add(10, "some string");
+avg(12, "three");
+
+let a = 2 + 4;
+let b = "5" + "6";
+let c = 5;
+`,
+  },
+  {
+    name: "Case 2: Object member access",
+    code: `let u = [4, 25, 9];
+let v = [4, 25, 9];
+let w = 2;
+
+function dotProduct(a, b) {
+  return a + b;
+}
+
+console.log(dotProduct(u, v));
+console.log(dotProduct(u, w));
+`,
+  },
+  {
+    name: "Case 3: User input & branches",
+    code: `let x = prompt("Enter a value:");
+let a = 10;
+
+if (x > 10) {
+  a = x + 1;
+} else {
+  a = x / 2;
+}
+
+let y = a + 1;
+`,
+  },
+  {
+    name: "Case 4: Loops and type evolution",
+    code: `let sum = 0;
+let label = "total";
+
+for (let i = 0; i < 5; i++) {
+  sum = sum + i;
+}
+
+if (sum > 10) {
+  label = sum;
+} else {
+  label = "small";
+}
+
+let result = label + " items";
+`,
+  },
+  {
+    name: "Case 5: Only y",
+    code: `x = prompt("Enter a value:")	
+let a = 10 
+
+if (x > 10){ 
+    a = x + 1 
+} else {
+    a = x / 2
+}
+
+y = a + 1`,
+  },
+  {
+    name: "Case 6: Classes & instanceof",
+    code: `let a = 5;
+a = 7;
+a = undefined;
+a = "Hello";
+
+function Car(make, model, year) {
+  this.make = make;
+  this.model = model;
+  this.year = year;
+}
+
+let b = new Car("Nissan", "300ZX", 1992);
+let c = {
+  make: "Some make",
+  model: "Some model",
+  year: 2000
+};
+
+console.log(b instanceof Car);
+console.log(c instanceof Car);
+
+console.log(typeof b);
+console.log(typeof c);
+
+b["hp"] = 300;
+console.log(b instanceof Car);
+
+class Color {
+  constructor(r, g, b) {
+    this.values = [r, g, b];
+  }
+}
+
+b = new Color(255, 0, 0);
+console.log(b instanceof Color);
+console.log(typeof b);
+`,
+  },
+];

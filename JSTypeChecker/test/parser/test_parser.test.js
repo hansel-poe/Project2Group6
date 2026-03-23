@@ -1,16 +1,32 @@
 import { describe, test, expect } from "@jest/globals";
 import { parse, JSSyntaxError } from "../../src/parser/parse_to_ast.js";
 import {
-  VarDeclaration, FunctionDeclaration, IfStatement, ExpressionStatement,
+  VarDeclaration,
+  FunctionDeclaration,
+  IfStatement,
+  ExpressionStatement,
   ReturnStatement,
 } from "../../src/ast/statements.js";
 import {
-  BinaryExpr, CallExpr, NumberLiteral, StringLiteral,
-  Identifier, ArrowFunction, ArrayLiteral, ObjectLiteral,
-  BooleanLiteral, UnaryExpr, TernaryExpr, MemberExpr, NewExpr,
+  BinaryExpr,
+  CallExpr,
+  NumberLiteral,
+  StringLiteral,
+  Identifier,
+  ArrowFunction,
+  ArrayLiteral,
+  ObjectLiteral,
+  BooleanLiteral,
+  UnaryExpr,
+  TernaryExpr,
+  MemberExpr,
+  NewExpr,
 } from "../../src/ast/expressions.js";
 import {
-  TryStatement, Assignment, WhileStatement, ExpressionStatement as ExprStmt,
+  TryStatement,
+  Assignment,
+  WhileStatement,
+  ExpressionStatement as ExprStmt,
 } from "../../src/ast/statements.js";
 
 describe("ParseVarDeclaration", () => {
@@ -181,7 +197,7 @@ describe("ParseNewFeatures", () => {
 
 describe("ParseDestructuring", () => {
   test("parse object destructuring", () => {
-    const program = parse('const { a, b } = obj;');
+    const program = parse("const { a, b } = obj;");
     // Returns array of two VarDeclarations (same pattern as multi-var declarations)
     const decls = program.statements[0];
     expect(Array.isArray(decls)).toBe(true);
@@ -194,7 +210,7 @@ describe("ParseDestructuring", () => {
   });
 
   test("parse object destructuring with rename", () => {
-    const program = parse('const { x: renamed } = obj;');
+    const program = parse("const { x: renamed } = obj;");
     const stmt = program.statements[0];
     expect(stmt).toBeInstanceOf(VarDeclaration);
     expect(stmt.name).toBe("renamed");
@@ -203,7 +219,7 @@ describe("ParseDestructuring", () => {
   });
 
   test("parse array destructuring", () => {
-    const program = parse('const [x, y] = arr;');
+    const program = parse("const [x, y] = arr;");
     const decls = program.statements[0];
     expect(Array.isArray(decls)).toBe(true);
     expect(decls).toHaveLength(2);
@@ -213,21 +229,21 @@ describe("ParseDestructuring", () => {
   });
 
   test("parse destructuring with defaults", () => {
-    const program = parse('const { a = 1 } = obj;');
+    const program = parse("const { a = 1 } = obj;");
     const stmt = program.statements[0];
     expect(stmt).toBeInstanceOf(VarDeclaration);
     expect(stmt.name).toBe("a");
   });
 
   test("parse destructured function params", () => {
-    const program = parse('function f({ a, b }) { return a; }');
+    const program = parse("function f({ a, b }) { return a; }");
     const fn = program.statements[0];
     expect(fn).toBeInstanceOf(FunctionDeclaration);
     expect(fn.params).toEqual(["a", "b"]);
   });
 
   test("parse destructured arrow params", () => {
-    const program = parse('let f = ([x, y]) => x;');
+    const program = parse("let f = ([x, y]) => x;");
     const arrow = program.statements[0].init;
     expect(arrow).toBeInstanceOf(ArrowFunction);
     expect(arrow.params).toEqual(["x", "y"]);
@@ -236,7 +252,7 @@ describe("ParseDestructuring", () => {
 
 describe("ParseDoWhile", () => {
   test("parse do while", () => {
-    const program = parse('do { let x = 1; } while (true);');
+    const program = parse("do { let x = 1; } while (true);");
     const stmt = program.statements[0];
     expect(stmt).toBeInstanceOf(WhileStatement);
     expect(stmt.body).toHaveLength(1);
@@ -245,14 +261,14 @@ describe("ParseDoWhile", () => {
 
 describe("ParseOptionalChaining", () => {
   test("parse optional member access", () => {
-    const program = parse('let v = obj?.prop;');
+    const program = parse("let v = obj?.prop;");
     const stmt = program.statements[0];
     expect(stmt.init).toBeInstanceOf(MemberExpr);
     expect(stmt.init.property).toBe("prop");
   });
 
   test("parse optional call", () => {
-    const program = parse('let v = fn?.();');
+    const program = parse("let v = fn?.();");
     const stmt = program.statements[0];
     expect(stmt.init).toBeInstanceOf(CallExpr);
   });
@@ -260,7 +276,7 @@ describe("ParseOptionalChaining", () => {
 
 describe("ParseAwait", () => {
   test("parse await expression", () => {
-    const program = parse('async function f() { let x = await promise; }');
+    const program = parse("async function f() { let x = await promise; }");
     const fn = program.statements[0];
     expect(fn).toBeInstanceOf(FunctionDeclaration);
     expect(fn.body).toHaveLength(1);
@@ -269,12 +285,14 @@ describe("ParseAwait", () => {
 
 describe("ParsePassThroughStatements", () => {
   test("parse debugger statement", () => {
-    const program = parse('debugger;');
+    const program = parse("debugger;");
     expect(program.statements).toHaveLength(1);
   });
 
   test("parse labeled statement", () => {
-    const program = parse('outer: for (let i = 0; i < 10; i++) { break outer; }');
+    const program = parse(
+      "outer: for (let i = 0; i < 10; i++) { break outer; }",
+    );
     expect(program.statements).toHaveLength(1);
   });
 });

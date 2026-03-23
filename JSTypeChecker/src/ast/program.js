@@ -3,7 +3,14 @@
  */
 
 export class TypeInfo {
-  constructor({ kind, elementType = null, properties = null, paramTypes = null, returnType = null, unionTypes = null }) {
+  constructor({
+    kind,
+    elementType = null,
+    properties = null,
+    paramTypes = null,
+    returnType = null,
+    unionTypes = null,
+  }) {
     this.kind = kind;
     this.elementType = elementType;
     this.properties = properties;
@@ -51,13 +58,13 @@ export function mergeTypes(a, b) {
   const types = [];
   const seen = new Set();
 
-  for (const t of (a.kind === "union" ? a.unionTypes : [a])) {
+  for (const t of a.kind === "union" ? a.unionTypes : [a]) {
     if (!seen.has(t.kind)) {
       seen.add(t.kind);
       types.push(t);
     }
   }
-  for (const t of (b.kind === "union" ? b.unionTypes : [b])) {
+  for (const t of b.kind === "union" ? b.unionTypes : [b]) {
     if (!seen.has(t.kind)) {
       seen.add(t.kind);
       types.push(t);
@@ -73,7 +80,7 @@ export function mergeTypes(a, b) {
  */
 export function getKinds(type) {
   if (type.kind === "union") {
-    return type.unionTypes.map(t => t.kind);
+    return type.unionTypes.map((t) => t.kind);
   }
   return [type.kind];
 }
@@ -206,7 +213,7 @@ export function typesMatch(a, b) {
   const bKinds = getKinds(b);
   if (aKinds.length !== bKinds.length) return false;
   const bSet = new Set(bKinds);
-  return aKinds.every(k => bSet.has(k));
+  return aKinds.every((k) => bSet.has(k));
 }
 
 export class AnalysisResult {
@@ -214,7 +221,7 @@ export class AnalysisResult {
     this.errors = [];
     this.warnings = [];
     this.typeMap = {};
-    this.typeFlows = {};  // { variableName: [{ line, type }] }
+    this.typeFlows = {}; // { variableName: [{ line, type }] }
   }
 
   get ok() {

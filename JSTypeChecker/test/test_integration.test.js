@@ -304,10 +304,16 @@ describe("input.js scenario", () => {
     `);
     expect(result.ok).toBe(false);
 
-    const errorMessages = result.errors.map(e => e.message);
-    expect(errorMessages).toContainEqual(expect.stringMatching(/Cannot assign to const name/));
-    expect(errorMessages).toContainEqual(expect.stringMatching(/Undefined variable unknownVar/));
+    const errorMessages = result.errors.map((e) => e.message);
+    expect(errorMessages).toContainEqual(
+      expect.stringMatching(/Cannot assign to const name/),
+    );
+    expect(errorMessages).toContainEqual(
+      expect.stringMatching(/Undefined variable unknownVar/),
+    );
 
-    expect(result.warnings).toContainEqual(expect.stringMatching(/Mixed element types/));
+    expect(result.warnings).toContainEqual(
+      expect.stringMatching(/Mixed element types/),
+    );
   });
 });
