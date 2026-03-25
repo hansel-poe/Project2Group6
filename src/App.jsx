@@ -69,6 +69,7 @@ export default function App() {
               variables={variables}
               selected={selectedVar}
               onSelect={setSelectedVar}
+              typeFlows={typeFlows}
             />
           </div>
           <div className="flow-body">

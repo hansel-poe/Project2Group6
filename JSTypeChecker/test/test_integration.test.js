@@ -277,6 +277,100 @@ describe("PassThroughStatements", () => {
   });
 });
 
+describe("Named object types", () => {
+  test("new expression returns named object type", () => {
+    const result = runSource(`
+      class Dog { constructor(name) { this.name = name; } }
+      let pet = new Dog("Rex");
+    `);
+    expect(result.ok).toBe(true);
+    expect(result.typeFlows.pet).toHaveLength(1);
+    expect(result.typeFlows.pet[0].type).toBe("Dog");
+  });
+
+  test("different classes produce different named types", () => {
+    const result = runSource(`
+      class Dog { constructor() {} }
+      class Cat { constructor() {} }
+      let a = new Dog();
+      let b = new Cat();
+    `);
+    expect(result.typeFlows.a[0].type).toBe("Dog");
+    expect(result.typeFlows.b[0].type).toBe("Cat");
+  });
+
+  test("reassigning to different class type shows in flow", () => {
+    const result = runSource(`
+      class Dog { constructor() {} }
+      class Cat { constructor() {} }
+      let pet = new Dog();
+      pet = new Cat();
+    `);
+    expect(result.typeFlows.pet).toHaveLength(2);
+    expect(result.typeFlows.pet[0].type).toBe("Dog");
+    expect(result.typeFlows.pet[1].type).toBe("Cat");
+  });
+
+  test("named object and primitive produce type mismatch in binary op", () => {
+    const result = runSource(`
+      class Dog { constructor() {} }
+      let x = new Dog();
+      let y = x - 5;
+    `);
+    expect(result.ok).toBe(false);
+    expect(result.errors[0].message).toMatch(/Type mismatch/);
+  });
+
+  test("different named objects in branches produce union", () => {
+    const result = runSource(`
+      class Dog { constructor() {} }
+      class Cat { constructor() {} }
+      let pet = new Dog();
+      if (true) {
+        pet = new Dog();
+      } else {
+        pet = new Cat();
+      }
+    `);
+    // After merge, pet should be Dog | Cat
+    const lastFlow = result.typeFlows.pet[result.typeFlows.pet.length - 1];
+    expect(lastFlow.type).toMatch(/Dog/);
+    expect(lastFlow.type).toMatch(/Cat/);
+  });
+
+  test("same named objects in branches collapse (no union)", () => {
+    const result = runSource(`
+      class Dog { constructor() {} }
+      let pet = new Dog();
+      if (true) {
+        pet = new Dog();
+      } else {
+        pet = new Dog();
+      }
+    `);
+    // Both branches produce Dog, should stay Dog (not Dog | Dog)
+    const lastFlow = result.typeFlows.pet[result.typeFlows.pet.length - 1];
+    expect(lastFlow.type).toBe("Dog");
+  });
+
+  test("constructor function with new also gets named type", () => {
+    const result = runSource(`
+      function Car(make) { this.make = make; }
+      let c = new Car("Toyota");
+    `);
+    expect(result.typeFlows.c[0].type).toBe("Car");
+  });
+
+  test("instanceof does not error with named types", () => {
+    const result = runSource(`
+      class Dog { constructor() {} }
+      let d = new Dog();
+      console.log(d instanceof Dog);
+    `);
+    expect(result.errors).toHaveLength(0);
+  });
+});
+
 describe("input.js scenario", () => {
   test("full input.js produces expected errors and warnings", () => {
     const result = runSource(`

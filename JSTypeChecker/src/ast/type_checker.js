@@ -567,7 +567,8 @@ export class TypeChecker extends Visitor {
     for (const arg of node.args) {
       this.visit(arg, param);
     }
-    return new TypeInfo({ kind: "object" });
+    const name = node.callee.name || null;
+    return new TypeInfo({ kind: "object", name });
   }
 
   visitMemberExpr(node, param) {
