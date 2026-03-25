@@ -47,9 +47,15 @@ export class TypeChecker extends Visitor {
   }
 
   _endReanalysis(saved) {
+    // Capture errors found during re-analysis before restoring
+    const reanalysisErrors = this.result.errors;
+
+    // Restore original state (discard body-internal errors/warnings/flows)
     this.result.errors = saved.errors;
     this.result.warnings = saved.warnings;
     this.result.typeFlows = saved.typeFlows;
+
+    return reanalysisErrors;
   }
 
   check(program) {
@@ -303,6 +309,11 @@ export class TypeChecker extends Visitor {
       funcEnv.define(p, ANY);
     }
 
+    // Pre-define with provisional return type so recursive calls resolve
+    const funcType = new TypeInfo({ kind: "function", paramTypes, returnType: ANY });
+    funcType.astNode = node;
+    param.define(node.name, funcType);
+
     const prevReturn = this.currentReturnType;
     const prevInFunc = this.inFunctionScope;
     this.currentReturnType = VOID;
@@ -316,13 +327,8 @@ export class TypeChecker extends Visitor {
     this.currentReturnType = prevReturn;
     this.inFunctionScope = prevInFunc;
 
-    const funcType = new TypeInfo({
-      kind: "function",
-      paramTypes,
-      returnType,
-    });
-    funcType.astNode = node;
-    param.define(node.name, funcType);
+    // Update provisional type with actual return type
+    funcType.returnType = returnType;
   }
 
   visitReturnStatement(node, param) {
@@ -639,6 +645,7 @@ export class TypeChecker extends Visitor {
       if (calleeType.astNode && !this._reanalysisGuard.has(calleeType.astNode)) {
         this._reanalysisGuard.add(calleeType.astNode);
         const saved = this._beginReanalysis();
+        let returnType;
         try {
           const funcNode = calleeType.astNode;
           const funcEnv = param.childScope();
@@ -661,14 +668,30 @@ export class TypeChecker extends Visitor {
             this.currentReturnType = this.visit(funcNode.body, funcEnv) || UNDEFINED;
           }
 
-          const returnType = this.currentReturnType;
+          returnType = this.currentReturnType;
           this.currentReturnType = prevReturn;
           this.inFunctionScope = prevInFunc;
-          return returnType;
         } finally {
           this._reanalysisGuard.delete(calleeType.astNode);
-          this._endReanalysis(saved);
+          const reanalysisErrors = this._endReanalysis(saved);
+
+          // Report errors at the call site, not inside the function body
+          if (reanalysisErrors.length > 0) {
+            const calleeName = node.callee.name || node.callee.property || "function";
+            const argTypeStr = argTypes.map((t) => String(t)).join(", ");
+            const key = `Type error in call ${calleeName}(${argTypeStr})@@${node.line}`;
+            const alreadyReported = this.result.errors.some(
+              (e) => `${e.message}@@${e.line}` === key,
+            );
+            if (!alreadyReported) {
+              this._reportMismatch(
+                `Type error in call ${calleeName}(${argTypeStr})`,
+                node.line,
+              );
+            }
+          }
         }
+        return returnType;
       }
       return calleeType.returnType || ANY;
     }

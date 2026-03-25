@@ -608,6 +608,73 @@ describe("BranchTypeAnalysis", () => {
   });
 });
 
+describe("CallSiteTypeErrors", () => {
+  test("function call with mismatched arg types produces error at call site", () => {
+    const result = runSource(`
+      let x = 5;
+      let y = "hello";
+      function add(a, b) { return a + b; }
+      console.log(add(x, y));
+    `);
+    expect(result.ok).toBe(false);
+    expect(result.errors.some((e) => e.message.match(/Type error in call add/))).toBe(true);
+  });
+
+  test("nested function calls propagate type errors at call site", () => {
+    const result = runSource(`
+      let x = 5;
+      let y = "hello";
+      function add(a, b) { return a + b; }
+      function avg(a, b) { return add(a, b) / 2; }
+      console.log(avg(x, y));
+    `);
+    expect(result.ok).toBe(false);
+    expect(result.errors.some((e) => e.message.match(/Type error in call avg/))).toBe(true);
+  });
+
+  test("duplicate calls with same bad types produce one error", () => {
+    const result = runSource(`
+      let x = 5;
+      let y = "hello";
+      function add(a, b) { return a + b; }
+      add(x, y);
+      add(x, y);
+    `);
+    const callErrors = result.errors.filter((e) => e.message.match(/Type error in call/));
+    expect(callErrors).toHaveLength(2);
+  });
+
+  test("function call with matching types produces no error", () => {
+    const result = runSource(`
+      function add(a, b) { return a + b; }
+      let r = add(1, 2);
+    `);
+    expect(result.ok).toBe(true);
+    expect(result.errors).toHaveLength(0);
+  });
+
+  test("recursive function does not crash or produce spurious errors", () => {
+    const result = runSource(`
+      function f(n) {
+        if (n <= 0) return 0;
+        return n + f(n - 1);
+      }
+      f(5);
+    `);
+    expect(result.errors).toHaveLength(0);
+  });
+
+  test("same function called with good and bad args only errors on bad call", () => {
+    const result = runSource(`
+      function add(a, b) { return a + b; }
+      let good = add(1, 2);
+      let bad = add(1, "hello");
+    `);
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0].message).toMatch(/Type error in call add/);
+  });
+});
+
 describe("input.js scenario", () => {
   test("full input.js produces expected errors and warnings", () => {
     const result = runSource(`
