@@ -8,7 +8,9 @@ export class BinaryExpr extends Node {
     this.right = right;
     this.line = line;
   }
-  accept(visitor, param) { return visitor.visitBinaryExpr(this, param); }
+  accept(visitor, param) {
+    return visitor.visitBinaryExpr(this, param);
+  }
 }
 
 export class UnaryExpr extends Node {
@@ -18,7 +20,9 @@ export class UnaryExpr extends Node {
     this.operand = operand;
     this.line = line;
   }
-  accept(visitor, param) { return visitor.visitUnaryExpr(this, param); }
+  accept(visitor, param) {
+    return visitor.visitUnaryExpr(this, param);
+  }
 }
 
 export class TypeofExpr extends Node {
@@ -27,7 +31,9 @@ export class TypeofExpr extends Node {
     this.operand = operand;
     this.line = line;
   }
-  accept(visitor, param) { return visitor.visitTypeofExpr(this, param); }
+  accept(visitor, param) {
+    return visitor.visitTypeofExpr(this, param);
+  }
 }
 
 export class CallExpr extends Node {
@@ -37,7 +43,9 @@ export class CallExpr extends Node {
     this.args = args;
     this.line = line;
   }
-  accept(visitor, param) { return visitor.visitCallExpr(this, param); }
+  accept(visitor, param) {
+    return visitor.visitCallExpr(this, param);
+  }
 }
 
 export class MemberExpr extends Node {
@@ -47,7 +55,9 @@ export class MemberExpr extends Node {
     this.property = property;
     this.line = line;
   }
-  accept(visitor, param) { return visitor.visitMemberExpr(this, param); }
+  accept(visitor, param) {
+    return visitor.visitMemberExpr(this, param);
+  }
 }
 
 export class Identifier extends Node {
@@ -56,7 +66,9 @@ export class Identifier extends Node {
     this.name = name;
     this.line = line;
   }
-  accept(visitor, param) { return visitor.visitIdentifier(this, param); }
+  accept(visitor, param) {
+    return visitor.visitIdentifier(this, param);
+  }
 }
 
 export class NumberLiteral extends Node {
@@ -65,7 +77,9 @@ export class NumberLiteral extends Node {
     this.value = value;
     this.line = line;
   }
-  accept(visitor, param) { return visitor.visitNumberLiteral(this, param); }
+  accept(visitor, param) {
+    return visitor.visitNumberLiteral(this, param);
+  }
 }
 
 export class StringLiteral extends Node {
@@ -74,7 +88,9 @@ export class StringLiteral extends Node {
     this.value = value;
     this.line = line;
   }
-  accept(visitor, param) { return visitor.visitStringLiteral(this, param); }
+  accept(visitor, param) {
+    return visitor.visitStringLiteral(this, param);
+  }
 }
 
 export class BooleanLiteral extends Node {
@@ -83,7 +99,9 @@ export class BooleanLiteral extends Node {
     this.value = value;
     this.line = line;
   }
-  accept(visitor, param) { return visitor.visitBooleanLiteral(this, param); }
+  accept(visitor, param) {
+    return visitor.visitBooleanLiteral(this, param);
+  }
 }
 
 export class NullLiteral extends Node {
@@ -91,7 +109,9 @@ export class NullLiteral extends Node {
     super();
     this.line = line;
   }
-  accept(visitor, param) { return visitor.visitNullLiteral(this, param); }
+  accept(visitor, param) {
+    return visitor.visitNullLiteral(this, param);
+  }
 }
 
 export class UndefinedLiteral extends Node {
@@ -99,7 +119,9 @@ export class UndefinedLiteral extends Node {
     super();
     this.line = line;
   }
-  accept(visitor, param) { return visitor.visitUndefinedLiteral(this, param); }
+  accept(visitor, param) {
+    return visitor.visitUndefinedLiteral(this, param);
+  }
 }
 
 export class ArrayLiteral extends Node {
@@ -108,7 +130,9 @@ export class ArrayLiteral extends Node {
     this.elements = elements;
     this.line = line;
   }
-  accept(visitor, param) { return visitor.visitArrayLiteral(this, param); }
+  accept(visitor, param) {
+    return visitor.visitArrayLiteral(this, param);
+  }
 }
 
 export class ObjectLiteral extends Node {
@@ -117,7 +141,9 @@ export class ObjectLiteral extends Node {
     this.properties = properties;
     this.line = line;
   }
-  accept(visitor, param) { return visitor.visitObjectLiteral(this, param); }
+  accept(visitor, param) {
+    return visitor.visitObjectLiteral(this, param);
+  }
 }
 
 export class ArrowFunction extends Node {
@@ -127,7 +153,21 @@ export class ArrowFunction extends Node {
     this.body = body;
     this.line = line;
   }
-  accept(visitor, param) { return visitor.visitArrowFunction(this, param); }
+  accept(visitor, param) {
+    return visitor.visitArrowFunction(this, param);
+  }
+}
+
+export class NewExpr extends Node {
+  constructor(callee, args, line) {
+    super();
+    this.callee = callee;
+    this.args = args;
+    this.line = line;
+  }
+  accept(visitor, param) {
+    return visitor.visitNewExpr(this, param);
+  }
 }
 
 export class TernaryExpr extends Node {
@@ -138,5 +178,7 @@ export class TernaryExpr extends Node {
     this.alternate = alternate;
     this.line = line;
   }
-  accept(visitor, param) { return visitor.visitTernaryExpr(this, param); }
+  accept(visitor, param) {
+    return visitor.visitTernaryExpr(this, param);
+  }
 }

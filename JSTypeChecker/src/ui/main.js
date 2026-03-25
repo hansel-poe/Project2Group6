@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse, JSSyntaxError } from "../parser/parse_to_ast.js";
+import { TypeChecker } from "../ast/type_checker.js";
 import { Node } from "../libs/node.js";
 import { Program } from "../ast/program.js";
 
@@ -56,14 +57,16 @@ export function dumpAst(node, indent = 0) {
  */
 export function runSource(source) {
   const program = parse(source);
+  const checker = new TypeChecker();
+  const result = checker.check(program);
 
-  // TODO: integrate TypeChecker once implemented
   return {
     ast: program,
-    errors: [],
-    warnings: [],
-    types: {},
-    ok: true,
+    errors: result.errors,
+    warnings: result.warnings,
+    types: result.typeMap,
+    typeFlows: result.typeFlows,
+    ok: result.ok,
   };
 }
 
@@ -76,8 +79,39 @@ export function main() {
 
   try {
     const result = runSource(source);
+
     console.log("=== Parsed AST ===\n");
     console.log(dumpAst(result.ast));
+
+    console.log("\n=== Type Check Results ===\n");
+
+    if (result.errors.length > 0) {
+      console.log("Errors:");
+      for (const err of result.errors) {
+        console.log(`  ${err}`);
+      }
+    }
+
+    if (result.warnings.length > 0) {
+      console.log("Warnings:");
+      for (const warn of result.warnings) {
+        console.log(`  ${warn}`);
+      }
+    }
+
+    if (result.ok && result.warnings.length === 0) {
+      console.log("No type errors or warnings found.");
+    }
+
+    if (Object.keys(result.typeFlows).length > 0) {
+      console.log("\n=== TypeFlow Graphs (global variables) ===\n");
+      for (const [name, flows] of Object.entries(result.typeFlows)) {
+        console.log(`  ${name}:`);
+        for (const { line, type } of flows) {
+          console.log(`    line ${line} → ${type}`);
+        }
+      }
+    }
   } catch (e) {
     if (e instanceof JSSyntaxError) {
       console.log("Syntax errors:");
@@ -90,4 +124,9 @@ export function main() {
   }
 }
 
-main();
+// Only run when executed directly (not when imported)
+const isMain =
+  process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
+if (isMain) {
+  main();
+}

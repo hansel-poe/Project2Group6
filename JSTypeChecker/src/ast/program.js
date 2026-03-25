@@ -3,7 +3,14 @@
  */
 
 export class TypeInfo {
-  constructor({ kind, elementType = null, properties = null, paramTypes = null, returnType = null, unionTypes = null }) {
+  constructor({
+    kind,
+    elementType = null,
+    properties = null,
+    paramTypes = null,
+    returnType = null,
+    unionTypes = null,
+  }) {
     this.kind = kind;
     this.elementType = elementType;
     this.properties = properties;
@@ -35,6 +42,48 @@ export const NULL = new TypeInfo({ kind: "null" });
 export const UNDEFINED = new TypeInfo({ kind: "undefined" });
 export const ANY = new TypeInfo({ kind: "any" });
 export const VOID = new TypeInfo({ kind: "void" });
+
+/**
+ * Merge two types. Returns the same type if they match,
+ * or a union type if they differ.
+ */
+export function mergeTypes(a, b) {
+  if (!a) return b || ANY;
+  if (!b) return a;
+  if (a === b) return a;
+  if (a.kind === b.kind && a.kind !== "union") return a;
+  if (a.kind === "any" || b.kind === "any") return ANY;
+
+  // Collect all unique type kinds into a union
+  const types = [];
+  const seen = new Set();
+
+  for (const t of a.kind === "union" ? a.unionTypes : [a]) {
+    if (!seen.has(t.kind)) {
+      seen.add(t.kind);
+      types.push(t);
+    }
+  }
+  for (const t of b.kind === "union" ? b.unionTypes : [b]) {
+    if (!seen.has(t.kind)) {
+      seen.add(t.kind);
+      types.push(t);
+    }
+  }
+
+  if (types.length === 1) return types[0];
+  return new TypeInfo({ kind: "union", unionTypes: types });
+}
+
+/**
+ * Get the set of primitive kinds from a type (expanding unions).
+ */
+export function getKinds(type) {
+  if (type.kind === "union") {
+    return type.unionTypes.map((t) => t.kind);
+  }
+  return [type.kind];
+}
 
 export class TypeEnvironment {
   constructor(parent = null) {
@@ -72,8 +121,72 @@ export class TypeEnvironment {
     return false;
   }
 
+  /**
+   * Force-set a binding's type (for branch merging), bypassing const check.
+   * Walks the parent chain to find where the name is defined.
+   */
+  setType(name, typeInfo) {
+    if (name in this.bindings) {
+      this.bindings[name] = typeInfo;
+      return;
+    }
+    if (this.parent) {
+      this.parent.setType(name, typeInfo);
+    }
+  }
+
+  /**
+   * Check if a variable is defined in the root (global) scope.
+   */
+  isDefinedInRoot(name) {
+    let root = this;
+    while (root.parent) root = root.parent;
+    return name in root.bindings;
+  }
+
   childScope() {
     return new TypeEnvironment(this);
+  }
+
+  /**
+   * Snapshot bindings for this scope and all parent scopes.
+   * Returns an array of { env, bindings } objects.
+   */
+  snapshotChain() {
+    const chain = [];
+    let env = this;
+    while (env) {
+      chain.push({ env, bindings: { ...env.bindings } });
+      env = env.parent;
+    }
+    return chain;
+  }
+
+  /**
+   * Restore bindings from a previous snapshot.
+   */
+  restoreChain(chain) {
+    for (const { env, bindings } of chain) {
+      env.bindings = { ...bindings };
+    }
+  }
+
+  /**
+   * Get a flat map of all accessible bindings (this scope + parents).
+   * Child bindings shadow parent bindings.
+   */
+  allBindings() {
+    const result = {};
+    let env = this;
+    while (env) {
+      for (const name of Object.keys(env.bindings)) {
+        if (!(name in result)) {
+          result[name] = env.bindings[name];
+        }
+      }
+      env = env.parent;
+    }
+    return result;
   }
 }
 
@@ -90,11 +203,25 @@ export class TypeCheckError {
   }
 }
 
+/**
+ * Check if two types match (same kind, accounting for unions and any).
+ */
+export function typesMatch(a, b) {
+  if (a.kind === "any" || b.kind === "any") return true;
+  if (a === b) return true;
+  const aKinds = getKinds(a);
+  const bKinds = getKinds(b);
+  if (aKinds.length !== bKinds.length) return false;
+  const bSet = new Set(bKinds);
+  return aKinds.every((k) => bSet.has(k));
+}
+
 export class AnalysisResult {
   constructor() {
     this.errors = [];
     this.warnings = [];
     this.typeMap = {};
+    this.typeFlows = {}; // { variableName: [{ line, type }] }
   }
 
   get ok() {

@@ -1,0 +1,167 @@
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+body {
+  background: #1e1e1e;
+  color: #d4d4d4;
+  font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+  overflow: hidden;
+}
+
+#root {
+  height: 100vh;
+  width: 100vw;
+}
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+
+/* Toolbar */
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 16px;
+  background: #252526;
+  border-bottom: 1px solid #3c3c3c;
+  min-height: 44px;
+}
+
+.toolbar-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.toolbar-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: #e0e0e0;
+  letter-spacing: 0.5px;
+}
+
+/* Main grid */
+.main-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.panel-editor {
+  border-right: 1px solid #3c3c3c;
+  overflow: hidden;
+}
+
+.editor-panel {
+  height: 100%;
+}
+
+/* Flow panel */
+.panel-flow {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.flow-header {
+  padding: 8px 12px;
+  background: #252526;
+  border-bottom: 1px solid #3c3c3c;
+}
+
+.flow-body {
+  flex: 1;
+  min-height: 0;
+  background: #1e1e1e;
+}
+
+/* Results panel */
+.panel-results {
+  background: #252526;
+  border-top: 1px solid #3c3c3c;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.results-panel {
+  padding: 8px 12px;
+}
+
+.result-ok {
+  color: #81c784;
+  padding: 4px 0;
+}
+
+.result-error {
+  color: #f48771;
+  padding: 4px 0;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.result-error:hover {
+  text-decoration: underline;
+}
+
+.result-warning {
+  color: #e2c08d;
+  padding: 4px 0;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.result-warning:hover {
+  text-decoration: underline;
+}
+
+/* Variable selector */
+.variable-selector {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.variable-selector label {
+  color: #999;
+}
+
+.variable-selector select,
+.snippet-loader select {
+  background: #3c3c3c;
+  color: #d4d4d4;
+  border: 1px solid #555;
+  border-radius: 4px;
+  padding: 4px 8px;
+  font-size: 13px;
+  cursor: pointer;
+  outline: none;
+}
+
+.variable-selector select:hover,
+.snippet-loader select:hover {
+  border-color: #777;
+}
+
+.variable-selector select:focus,
+.snippet-loader select:focus {
+  border-color: #007acc;
+}
+
+.no-vars {
+  color: #666;
+  font-style: italic;
+}
+
+/* Snippet loader */
+.snippet-loader select {
+  min-width: 180px;
+}

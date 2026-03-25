@@ -1,0 +1,292 @@
+.flow-graph {
+  width: 100%;
+  height: 100%;
+}
+
+.flow-graph-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  color: #888;
+  text-align: center;
+  padding: 20px;
+}
+
+.flow-hint {
+  font-size: 12px;
+  color: #666;
+  margin-top: 4px;
+}
+
+/* ─── Flow node (regular entry) ─────────────────────────────────────── */
+
+.flow-node {
+  background: #2d2d2d;
+  border: 1px solid #444;
+  border-radius: 8px;
+  padding: 10px 14px;
+  min-width: 200px;
+  max-width: 280px;
+  font-size: 12px;
+  color: #d4d4d4;
+}
+
+.flow-node--loop {
+  border-left: 3px solid #ffb74d;
+}
+
+.flow-node-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+  gap: 8px;
+}
+
+.flow-node-code {
+  font-family: "Fira Code", "Cascadia Code", "Consolas", monospace;
+  font-size: 12px;
+  color: #e0e0e0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1;
+}
+
+.flow-node-line {
+  font-size: 10px;
+  color: #888;
+  flex-shrink: 0;
+}
+
+.flow-node-body {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.flow-node-type {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #1e1e1e;
+}
+
+.flow-node-desc {
+  font-size: 11px;
+  color: #999;
+  font-style: italic;
+}
+
+/* ─── Loop node (collapsible) ───────────────────────────────────────── */
+
+.loop-node {
+  background: #2a2a35;
+  border: 1px solid #555;
+  border-left: 3px solid #ffb74d;
+  border-radius: 8px;
+  padding: 10px 14px;
+  min-width: 220px;
+  max-width: 300px;
+  font-size: 12px;
+  color: #d4d4d4;
+  cursor: pointer;
+  transition: border-color 0.15s;
+}
+
+.loop-node:hover {
+  border-color: #ffb74d;
+}
+
+.loop-node--collapsed {
+  background: #2a2a35;
+}
+
+.loop-node-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.loop-node-icon {
+  font-size: 10px;
+  color: #ffb74d;
+  flex-shrink: 0;
+}
+
+.loop-node-code {
+  font-family: "Fira Code", "Cascadia Code", "Consolas", monospace;
+  font-size: 12px;
+  color: #e0e0e0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.loop-node-summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.loop-node-var {
+  font-weight: 600;
+  color: #ccc;
+}
+
+.loop-node-type {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #1e1e1e;
+}
+
+.loop-node-stays {
+  font-size: 11px;
+  color: #888;
+  font-style: italic;
+}
+
+.loop-node-arrow {
+  color: #888;
+  font-size: 12px;
+}
+
+.loop-node-hint {
+  font-size: 10px;
+  color: #666;
+  margin-top: 4px;
+}
+
+/* ─── Merge node (union creation) ───────────────────────────────────── */
+
+.merge-node {
+  background: #2d2520;
+  border: 2px solid #ffb74d;
+  border-radius: 10px;
+  padding: 10px 14px;
+  min-width: 220px;
+  max-width: 300px;
+  font-size: 12px;
+  color: #d4d4d4;
+}
+
+.merge-node-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.merge-node-icon {
+  font-size: 14px;
+  color: #ffb74d;
+}
+
+.merge-node-title {
+  font-weight: 600;
+  color: #ffb74d;
+  font-size: 12px;
+  flex: 1;
+}
+
+.merge-node-line {
+  font-size: 10px;
+  color: #888;
+  flex-shrink: 0;
+}
+
+.merge-node-branches {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.merge-node-branch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 8px;
+  background: #1e1e1e;
+  border-radius: 4px;
+}
+
+.merge-node-branch-label {
+  font-size: 11px;
+  color: #999;
+}
+
+.merge-node-branch-type {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #1e1e1e;
+}
+
+.merge-node-result {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 8px;
+  border-top: 1px solid #555;
+  padding-top: 8px;
+}
+
+.merge-node-result-label {
+  font-size: 11px;
+  color: #ccc;
+  font-weight: 600;
+}
+
+.merge-node-result-type {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #1e1e1e;
+}
+
+/* ─── Handles ───────────────────────────────────────────────────────── */
+
+.flow-handle {
+  width: 6px !important;
+  height: 6px !important;
+  background: #555 !important;
+  border: none !important;
+}
+
+/* ─── React Flow controls (dark theme) ──────────────────────────────── */
+
+.react-flow__controls {
+  background: #2d2d2d;
+  border: 1px solid #444;
+  border-radius: 6px;
+}
+
+.react-flow__controls button {
+  background: #2d2d2d;
+  color: #ccc;
+  border-bottom: 1px solid #444;
+}
+
+.react-flow__controls button:hover {
+  background: #3d3d3d;
+}
+
+.react-flow__controls button svg {
+  fill: #ccc;
+}
