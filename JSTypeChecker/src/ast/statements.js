@@ -101,6 +101,20 @@ export class TryStatement extends Node {
   }
 }
 
+export class ClassDeclaration extends Node {
+  constructor(name, constructorParams, constructorBody, methods, line) {
+    super();
+    this.name = name;
+    this.constructorParams = constructorParams; // string[]
+    this.constructorBody = constructorBody; // Node[]
+    this.methods = methods; // [{ name, params, body }]
+    this.line = line;
+  }
+  accept(visitor, param) {
+    return visitor.visitClassDeclaration(this, param);
+  }
+}
+
 export class ExpressionStatement extends Node {
   constructor(expression, line) {
     super();

@@ -3,6 +3,7 @@ import { parse, JSSyntaxError } from "../../src/parser/parse_to_ast.js";
 import {
   VarDeclaration,
   FunctionDeclaration,
+  ClassDeclaration,
   IfStatement,
   ExpressionStatement,
   ReturnStatement,
@@ -177,9 +178,9 @@ describe("ParseNewFeatures", () => {
 
   test("parse class declaration", () => {
     const program = parse("class Foo { constructor(x) { this.x = x; } }");
-    expect(program.statements[0]).toBeInstanceOf(FunctionDeclaration);
+    expect(program.statements[0]).toBeInstanceOf(ClassDeclaration);
     expect(program.statements[0].name).toBe("Foo");
-    expect(program.statements[0].params).toEqual(["x"]);
+    expect(program.statements[0].constructorParams).toEqual(["x"]);
   });
 
   test("parse computed member access", () => {

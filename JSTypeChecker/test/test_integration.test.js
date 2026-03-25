@@ -5,7 +5,7 @@ import { describe, test, expect } from "@jest/globals";
 import { runSource } from "../src/ui/main.js";
 
 describe("BasicTypeInference", () => {
-  test("variable declarations infer correct types", () => {
+  test("let/const infer number, string, boolean from literals", () => {
     const result = runSource(`
       let x = 42;
       const name = "hello";
@@ -14,14 +14,18 @@ describe("BasicTypeInference", () => {
     expect(result.ok).toBe(true);
     expect(result.errors).toHaveLength(0);
     expect(result.warnings).toHaveLength(0);
+    expect(result.typeFlows.x[0].type).toBe("number");
+    expect(result.typeFlows.name[0].type).toBe("string");
+    expect(result.typeFlows.flag[0].type).toBe("boolean");
   });
 
-  test("uninitialized let has no errors", () => {
+  test("uninitialized let infers undefined", () => {
     const result = runSource("let x;");
     expect(result.ok).toBe(true);
+    expect(result.typeFlows.x[0].type).toBe("undefined");
   });
 
-  test("binary arithmetic on numbers is ok", () => {
+  test("arithmetic operators on numbers produce no errors", () => {
     const result = runSource(`
       let a = 10;
       let b = a + 5;
@@ -31,6 +35,7 @@ describe("BasicTypeInference", () => {
     `);
     expect(result.ok).toBe(true);
     expect(result.warnings).toHaveLength(0);
+    expect(result.typeFlows.b[0].type).toBe("number");
   });
 });
 
@@ -51,7 +56,7 @@ describe("TypeErrors", () => {
     expect(result.errors[0].message).toMatch(/Undefined variable unknownVar/);
   });
 
-  test("arithmetic on mixed types produces error", () => {
+  test("string minus number produces type mismatch", () => {
     const result = runSource(`
       let s = "hello";
       let x = s - 1;
@@ -75,7 +80,7 @@ describe("TypeErrors", () => {
 });
 
 describe("FunctionAnalysis", () => {
-  test("function declaration and call works", () => {
+  test("function call returns inferred return type", () => {
     const result = runSource(`
       function add(a, b) {
         return a + b;
@@ -83,6 +88,7 @@ describe("FunctionAnalysis", () => {
       let result = add(1, 2);
     `);
     expect(result.ok).toBe(true);
+    expect(result.typeFlows.result[0].type).toBe("number");
   });
 
   test("calling a non-function produces error", () => {
@@ -137,6 +143,9 @@ describe("TypeFlow", () => {
       x = 20;
     `);
     expect(result.typeFlows.x).toHaveLength(3);
+    for (const entry of result.typeFlows.x) {
+      expect(entry.type).toBe("number");
+    }
   });
 
   test("does not track block-scoped variables", () => {
@@ -182,7 +191,7 @@ describe("Error vs Warning scope", () => {
 });
 
 describe("Destructuring", () => {
-  test("object destructuring infers property types", () => {
+  test("object destructuring produces no errors", () => {
     const result = runSource(`
       let obj = { x: 5, y: "hello" };
       const { x, y } = obj;
@@ -190,7 +199,7 @@ describe("Destructuring", () => {
     expect(result.ok).toBe(true);
   });
 
-  test("object destructuring with rename", () => {
+  test("object destructuring with rename produces no errors", () => {
     const result = runSource(`
       let obj = { x: 5 };
       const { x: renamed } = obj;
@@ -227,7 +236,7 @@ describe("DoWhileLoop", () => {
     expect(result.ok).toBe(true);
   });
 
-  test("do while merges types like while", () => {
+  test("do-while body changing type produces merge", () => {
     const result = runSource(`
       let x = 5;
       do {
@@ -236,6 +245,8 @@ describe("DoWhileLoop", () => {
       let y = x - 1;
     `);
     expect(result.errors.length).toBeGreaterThan(0);
+    const lastFlow = result.typeFlows.x[result.typeFlows.x.length - 1];
+    expect(lastFlow.type).toBe("number | string");
   });
 });
 
@@ -246,6 +257,7 @@ describe("OptionalChaining", () => {
       let v = obj?.a;
     `);
     expect(result.ok).toBe(true);
+    expect(result.typeFlows.v[0].type).toBe("number");
   });
 });
 
@@ -369,6 +381,231 @@ describe("Named object types", () => {
     `);
     expect(result.errors).toHaveLength(0);
   });
+
+  test("class instance has typed properties from constructor", () => {
+    const result = runSource(`
+      class Dog {
+        constructor(name) {
+          this.name = name;
+        }
+      }
+      let d = new Dog("Rex");
+    `);
+    expect(result.ok).toBe(true);
+    // Constructor param is untyped → any, so d.name resolves to any
+    expect(result.typeFlows.d[0].type).toBe("Dog");
+  });
+
+  test("class method call returns inferred return type", () => {
+    const result = runSource(`
+      class Dog {
+        constructor() {}
+        bark() { return "woof"; }
+      }
+      let d = new Dog();
+      let sound = d.bark();
+    `);
+    expect(result.ok).toBe(true);
+    expect(result.typeFlows.sound[0].type).toBe("string");
+  });
+
+  test("accessing undefined property on class instance returns any", () => {
+    const result = runSource(`
+      class Dog {
+        constructor(name) { this.name = name; }
+      }
+      let d = new Dog("Rex");
+      let val = d.unknown;
+    `);
+    expect(result.ok).toBe(true);
+    expect(result.typeFlows.val[0].type).toBe("any");
+  });
+
+  test("class instance property access in expression type-checks correctly", () => {
+    const result = runSource(`
+      class Counter {
+        constructor() { this.count = 0; }
+      }
+      let c = new Counter();
+      let x = c.count + 1;
+    `);
+    expect(result.ok).toBe(true);
+    expect(result.typeFlows.x[0].type).toBe("number");
+  });
+
+  test("different classes have different property sets", () => {
+    const result = runSource(`
+      class Dog {
+        constructor(name) { this.name = name; }
+      }
+      class Cat {
+        constructor(lives) { this.lives = lives; }
+      }
+      let d = new Dog("Rex");
+      let c = new Cat(9);
+      let dName = d.name;
+      let cLives = c.lives;
+      let dUnknown = d.lives;
+    `);
+    expect(result.ok).toBe(true);
+    // d.name is any (param), c.lives is any (param), d.lives is any (missing prop)
+    expect(result.typeFlows.dName[0].type).toBe("any");
+    expect(result.typeFlows.cLives[0].type).toBe("any");
+    expect(result.typeFlows.dUnknown[0].type).toBe("any");
+  });
+
+  test("class with no constructor has no instance properties", () => {
+    const result = runSource(`
+      class Empty {}
+      let e = new Empty();
+    `);
+    expect(result.ok).toBe(true);
+    expect(result.typeFlows.e[0].type).toBe("Empty");
+  });
+});
+
+describe("BranchTypeAnalysis", () => {
+  test("if/else with different types in both branches produces union", () => {
+    const result = runSource(`
+      let x = 5;
+      if (true) {
+        x = "hello";
+      } else {
+        x = true;
+      }
+    `);
+    const lastFlow = result.typeFlows.x[result.typeFlows.x.length - 1];
+    expect(lastFlow.type).toBe("string | boolean");
+  });
+
+  test("if-only (no else) merges then-type with original type", () => {
+    const result = runSource(`
+      let x = 5;
+      if (true) {
+        x = "hello";
+      }
+    `);
+    const lastFlow = result.typeFlows.x[result.typeFlows.x.length - 1];
+    expect(lastFlow.type).toBe("string | number");
+  });
+
+  test("same type in both branches does not produce union", () => {
+    const result = runSource(`
+      let x = 5;
+      if (true) {
+        x = 10;
+      } else {
+        x = 20;
+      }
+    `);
+    const lastFlow = result.typeFlows.x[result.typeFlows.x.length - 1];
+    expect(lastFlow.type).toBe("number");
+  });
+
+  test("unknown (any) overridden in both branches produces concrete union", () => {
+    const result = runSource(`
+      function f(x) { return x; }
+      let val = f(42);
+      if (true) {
+        val = 5;
+      } else {
+        val = "hi";
+      }
+    `);
+    const lastFlow = result.typeFlows.val[result.typeFlows.val.length - 1];
+    expect(lastFlow.type).toBe("number | string");
+  });
+
+  test("unknown (any) overridden in one branch stays any", () => {
+    const result = runSource(`
+      function f(x) { return x; }
+      let val = f(42);
+      if (true) {
+        val = 5;
+      }
+    `);
+    const lastFlow = result.typeFlows.val[result.typeFlows.val.length - 1];
+    expect(lastFlow.type).toBe("any");
+  });
+
+  test("nested if branches accumulate into multi-type union", () => {
+    const result = runSource(`
+      let x = 5;
+      if (true) {
+        x = "hello";
+      } else {
+        if (true) {
+          x = true;
+        } else {
+          x = null;
+        }
+      }
+    `);
+    const lastFlow = result.typeFlows.x[result.typeFlows.x.length - 1];
+    expect(lastFlow.type).toMatch(/string/);
+  });
+
+  test("while loop body changing type merges with pre-loop type", () => {
+    const result = runSource(`
+      let x = 5;
+      while (true) {
+        x = "done";
+      }
+    `);
+    const lastFlow = result.typeFlows.x[result.typeFlows.x.length - 1];
+    expect(lastFlow.type).toBe("number | string");
+  });
+
+  test("ternary with different types produces union", () => {
+    const result = runSource(`
+      let x = true ? 1 : "two";
+    `);
+    expect(result.typeFlows.x[0].type).toBe("number | string");
+  });
+
+  test("branch-produced union in arithmetic produces type mismatch", () => {
+    const result = runSource(`
+      let x = 5;
+      if (true) {
+        x = "hello";
+      } else {
+        x = true;
+      }
+      let y = x - 1;
+    `);
+    expect(result.ok).toBe(false);
+    expect(result.errors[0].message).toMatch(/Type mismatch/);
+  });
+
+  test("any variable branched into named object types", () => {
+    const result = runSource(`
+      class Dog { constructor() {} }
+      class Cat { constructor() {} }
+      function f(x) { return x; }
+      let pet = f(1);
+      if (true) {
+        pet = new Dog();
+      } else {
+        pet = new Cat();
+      }
+    `);
+    const lastFlow = result.typeFlows.pet[result.typeFlows.pet.length - 1];
+    expect(lastFlow.type).toMatch(/Dog/);
+    expect(lastFlow.type).toMatch(/Cat/);
+  });
+
+  test("prompt variable overridden in both branches loses original type", () => {
+    const result = runSource(`
+      let x = prompt("Enter:");
+      if (true) {
+        x = 5;
+      } else {
+        x = true;
+      }
+    `);
+    const lastFlow = result.typeFlows.x[result.typeFlows.x.length - 1];
+    expect(lastFlow.type).toBe("number | boolean");
+  });
 });
 
 describe("input.js scenario", () => {
@@ -409,5 +646,8 @@ describe("input.js scenario", () => {
     expect(result.warnings).toContainEqual(
       expect.stringMatching(/Mixed element types/),
     );
+
+    expect(result.typeFlows.x[0].type).toBe("number");
+    expect(result.typeFlows.flag[0].type).toBe("boolean");
   });
 });

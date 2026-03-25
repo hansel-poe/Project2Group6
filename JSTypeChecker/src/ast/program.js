@@ -11,6 +11,7 @@ export class TypeInfo {
     paramTypes = null,
     returnType = null,
     unionTypes = null,
+    instanceType = null,
   }) {
     this.kind = kind;
     this.name = name;
@@ -19,6 +20,7 @@ export class TypeInfo {
     this.paramTypes = paramTypes;
     this.returnType = returnType;
     this.unionTypes = unionTypes;
+    this.instanceType = instanceType;
   }
 
   toString() {
@@ -31,6 +33,9 @@ export class TypeInfo {
     }
     if (this.kind === "union") {
       return (this.unionTypes || []).map(String).join(" | ");
+    }
+    if (this.kind === "class") {
+      return "class " + this.name;
     }
     if (this.kind === "object" && this.name) {
       return this.name;

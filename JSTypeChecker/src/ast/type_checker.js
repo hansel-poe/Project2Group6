@@ -185,8 +185,68 @@ export class TypeChecker extends Visitor {
     this._recordTypeFlow(node.name, node.line, type, param);
   }
 
+  visitClassDeclaration(node, param) {
+    const classEnv = param.childScope();
+    const thisType = new TypeInfo({ kind: "object", name: node.name, properties: {} });
+    classEnv.define("this", thisType);
+
+    // Define constructor params as ANY
+    for (const p of node.constructorParams) {
+      classEnv.define(p, ANY);
+    }
+
+    // Visit constructor body — assignments to this.prop will populate thisType.properties
+    for (const stmt of node.constructorBody) {
+      this.visit(stmt, classEnv);
+    }
+
+    // Process methods
+    for (const method of node.methods) {
+      const methodEnv = classEnv.childScope();
+      const methodParamTypes = method.params.map(() => ANY);
+      for (const p of method.params) {
+        methodEnv.define(p, ANY);
+      }
+
+      const prevReturn = this.currentReturnType;
+      const prevInFunc = this.inFunctionScope;
+      this.currentReturnType = VOID;
+      this.inFunctionScope = true;
+
+      for (const stmt of method.body) {
+        this.visit(stmt, methodEnv);
+      }
+
+      const returnType = this.currentReturnType;
+      this.currentReturnType = prevReturn;
+      this.inFunctionScope = prevInFunc;
+
+      thisType.properties[method.name] = new TypeInfo({
+        kind: "function",
+        paramTypes: methodParamTypes,
+        returnType,
+      });
+    }
+
+    // Define the class in parent scope
+    param.define(node.name, new TypeInfo({
+      kind: "class",
+      name: node.name,
+      instanceType: thisType,
+    }));
+  }
+
   visitAssignment(node, param) {
     const valueType = this.visit(node.value, param) || ANY;
+
+    // Handle this.prop = value (class constructor property tracking)
+    if (node.target.object && node.target.object.name === "this" && node.target.property) {
+      const thisType = param.lookup("this");
+      if (thisType && thisType.kind === "object") {
+        if (!thisType.properties) thisType.properties = {};
+        thisType.properties[node.target.property] = valueType;
+      }
+    }
 
     if (node.target.name) {
       const existing = param.lookup(node.target.name);
@@ -567,6 +627,13 @@ export class TypeChecker extends Visitor {
     for (const arg of node.args) {
       this.visit(arg, param);
     }
+
+    // If callee is a class, return its instance type (with properties)
+    if (calleeType.kind === "class" && calleeType.instanceType) {
+      return calleeType.instanceType;
+    }
+
+    // Fallback: named object without properties (for constructor functions)
     const name = node.callee.name || null;
     return new TypeInfo({ kind: "object", name });
   }
