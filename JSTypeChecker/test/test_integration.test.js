@@ -448,9 +448,10 @@ describe("Named object types", () => {
       let dUnknown = d.lives;
     `);
     expect(result.ok).toBe(true);
-    // d.name is any (param), c.lives is any (param), d.lives is any (missing prop)
-    expect(result.typeFlows.dName[0].type).toBe("any");
-    expect(result.typeFlows.cLives[0].type).toBe("any");
+    // Call-site re-analysis propagates argument types into constructor params
+    expect(result.typeFlows.dName[0].type).toBe("string");
+    expect(result.typeFlows.cLives[0].type).toBe("number");
+    // d.lives doesn't exist on Dog → falls back to any
     expect(result.typeFlows.dUnknown[0].type).toBe("any");
   });
 
@@ -518,8 +519,7 @@ describe("BranchTypeAnalysis", () => {
 
   test("unknown (any) overridden in one branch stays any", () => {
     const result = runSource(`
-      function f(x) { return x; }
-      let val = f(42);
+      let val = JSON.parse("42");
       if (true) {
         val = 5;
       }
