@@ -5,18 +5,22 @@
 export class TypeInfo {
   constructor({
     kind,
+    name = null,
     elementType = null,
     properties = null,
     paramTypes = null,
     returnType = null,
     unionTypes = null,
+    instanceType = null,
   }) {
     this.kind = kind;
+    this.name = name;
     this.elementType = elementType;
     this.properties = properties;
     this.paramTypes = paramTypes;
     this.returnType = returnType;
     this.unionTypes = unionTypes;
+    this.instanceType = instanceType;
   }
 
   toString() {
@@ -29,6 +33,12 @@ export class TypeInfo {
     }
     if (this.kind === "union") {
       return (this.unionTypes || []).map(String).join(" | ");
+    }
+    if (this.kind === "class") {
+      return "class " + this.name;
+    }
+    if (this.kind === "object" && this.name) {
+      return this.name;
     }
     return this.kind;
   }
@@ -51,22 +61,34 @@ export function mergeTypes(a, b) {
   if (!a) return b || ANY;
   if (!b) return a;
   if (a === b) return a;
-  if (a.kind === b.kind && a.kind !== "union") return a;
+  if (a.kind === b.kind && a.kind !== "union") {
+    // For named objects, only collapse if names match
+    if (a.kind === "object" && a.name !== b.name) {
+      // fall through to union logic
+    } else {
+      return a;
+    }
+  }
   if (a.kind === "any" || b.kind === "any") return ANY;
 
-  // Collect all unique type kinds into a union
+  // Collect all unique types into a union
   const types = [];
   const seen = new Set();
 
+  const typeKey = (t) =>
+    t.kind === "object" && t.name ? `object:${t.name}` : t.kind;
+
   for (const t of a.kind === "union" ? a.unionTypes : [a]) {
-    if (!seen.has(t.kind)) {
-      seen.add(t.kind);
+    const key = typeKey(t);
+    if (!seen.has(key)) {
+      seen.add(key);
       types.push(t);
     }
   }
   for (const t of b.kind === "union" ? b.unionTypes : [b]) {
-    if (!seen.has(t.kind)) {
-      seen.add(t.kind);
+    const key = typeKey(t);
+    if (!seen.has(key)) {
+      seen.add(key);
       types.push(t);
     }
   }
@@ -209,6 +231,10 @@ export class TypeCheckError {
 export function typesMatch(a, b) {
   if (a.kind === "any" || b.kind === "any") return true;
   if (a === b) return true;
+  // Named objects with different names don't match
+  if (a.kind === "object" && b.kind === "object" && (a.name || b.name)) {
+    return a.name === b.name;
+  }
   const aKinds = getKinds(a);
   const bKinds = getKinds(b);
   if (aKinds.length !== bKinds.length) return false;

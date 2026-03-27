@@ -28,6 +28,34 @@ export class TypeChecker extends Visitor {
     this.loopDepth = 0;
     this.currentLoopLine = null;
     this.currentBranchContext = null;
+    this._reanalysisGuard = new Set();
+  }
+
+  /**
+   * Save analysis state before re-analysis (to suppress duplicate errors/flows).
+   */
+  _beginReanalysis() {
+    const saved = {
+      errors: this.result.errors,
+      warnings: this.result.warnings,
+      typeFlows: this.result.typeFlows,
+    };
+    this.result.errors = [];
+    this.result.warnings = [];
+    this.result.typeFlows = {};
+    return saved;
+  }
+
+  _endReanalysis(saved) {
+    // Capture errors found during re-analysis before restoring
+    const reanalysisErrors = this.result.errors;
+
+    // Restore original state (discard body-internal errors/warnings/flows)
+    this.result.errors = saved.errors;
+    this.result.warnings = saved.warnings;
+    this.result.typeFlows = saved.typeFlows;
+
+    return reanalysisErrors;
   }
 
   check(program) {
@@ -185,8 +213,70 @@ export class TypeChecker extends Visitor {
     this._recordTypeFlow(node.name, node.line, type, param);
   }
 
+  visitClassDeclaration(node, param) {
+    const classEnv = param.childScope();
+    const thisType = new TypeInfo({ kind: "object", name: node.name, properties: {} });
+    classEnv.define("this", thisType);
+
+    // Define constructor params as ANY
+    for (const p of node.constructorParams) {
+      classEnv.define(p, ANY);
+    }
+
+    // Visit constructor body — assignments to this.prop will populate thisType.properties
+    for (const stmt of node.constructorBody) {
+      this.visit(stmt, classEnv);
+    }
+
+    // Process methods
+    for (const method of node.methods) {
+      const methodEnv = classEnv.childScope();
+      const methodParamTypes = method.params.map(() => ANY);
+      for (const p of method.params) {
+        methodEnv.define(p, ANY);
+      }
+
+      const prevReturn = this.currentReturnType;
+      const prevInFunc = this.inFunctionScope;
+      this.currentReturnType = VOID;
+      this.inFunctionScope = true;
+
+      for (const stmt of method.body) {
+        this.visit(stmt, methodEnv);
+      }
+
+      const returnType = this.currentReturnType;
+      this.currentReturnType = prevReturn;
+      this.inFunctionScope = prevInFunc;
+
+      thisType.properties[method.name] = new TypeInfo({
+        kind: "function",
+        paramTypes: methodParamTypes,
+        returnType,
+      });
+    }
+
+    // Define the class in parent scope
+    const classType = new TypeInfo({
+      kind: "class",
+      name: node.name,
+      instanceType: thisType,
+    });
+    classType.astNode = node;
+    param.define(node.name, classType);
+  }
+
   visitAssignment(node, param) {
     const valueType = this.visit(node.value, param) || ANY;
+
+    // Handle this.prop = value (class constructor property tracking)
+    if (node.target.object && node.target.object.name === "this" && node.target.property) {
+      const thisType = param.lookup("this");
+      if (thisType && thisType.kind === "object") {
+        if (!thisType.properties) thisType.properties = {};
+        thisType.properties[node.target.property] = valueType;
+      }
+    }
 
     if (node.target.name) {
       const existing = param.lookup(node.target.name);
@@ -219,6 +309,11 @@ export class TypeChecker extends Visitor {
       funcEnv.define(p, ANY);
     }
 
+    // Pre-define with provisional return type so recursive calls resolve
+    const funcType = new TypeInfo({ kind: "function", paramTypes, returnType: ANY });
+    funcType.astNode = node;
+    param.define(node.name, funcType);
+
     const prevReturn = this.currentReturnType;
     const prevInFunc = this.inFunctionScope;
     this.currentReturnType = VOID;
@@ -232,12 +327,8 @@ export class TypeChecker extends Visitor {
     this.currentReturnType = prevReturn;
     this.inFunctionScope = prevInFunc;
 
-    const funcType = new TypeInfo({
-      kind: "function",
-      paramTypes,
-      returnType,
-    });
-    param.define(node.name, funcType);
+    // Update provisional type with actual return type
+    funcType.returnType = returnType;
   }
 
   visitReturnStatement(node, param) {
@@ -547,11 +638,61 @@ export class TypeChecker extends Visitor {
 
   visitCallExpr(node, param) {
     const calleeType = this.visit(node.callee, param) || ANY;
-    for (const arg of node.args) {
-      this.visit(arg, param);
-    }
+    const argTypes = node.args.map((arg) => this.visit(arg, param) || ANY);
 
     if (calleeType.kind === "function") {
+      // Re-analyze function body with concrete argument types for better inference
+      if (calleeType.astNode && !this._reanalysisGuard.has(calleeType.astNode)) {
+        this._reanalysisGuard.add(calleeType.astNode);
+        const saved = this._beginReanalysis();
+        let returnType;
+        try {
+          const funcNode = calleeType.astNode;
+          const funcEnv = param.childScope();
+          const params = funcNode.params || [];
+          for (let i = 0; i < params.length; i++) {
+            funcEnv.define(params[i], argTypes[i] || ANY);
+          }
+
+          const prevReturn = this.currentReturnType;
+          const prevInFunc = this.inFunctionScope;
+          this.currentReturnType = VOID;
+          this.inFunctionScope = true;
+
+          if (Array.isArray(funcNode.body)) {
+            for (const stmt of funcNode.body) {
+              this.visit(stmt, funcEnv);
+            }
+          } else {
+            // Arrow function expression body
+            this.currentReturnType = this.visit(funcNode.body, funcEnv) || UNDEFINED;
+          }
+
+          returnType = this.currentReturnType;
+          this.currentReturnType = prevReturn;
+          this.inFunctionScope = prevInFunc;
+        } finally {
+          this._reanalysisGuard.delete(calleeType.astNode);
+          const reanalysisErrors = this._endReanalysis(saved);
+
+          // Report errors at the call site, not inside the function body
+          if (reanalysisErrors.length > 0) {
+            const calleeName = node.callee.name || node.callee.property || "function";
+            const argTypeStr = argTypes.map((t) => String(t)).join(", ");
+            const key = `Type error in call ${calleeName}(${argTypeStr})@@${node.line}`;
+            const alreadyReported = this.result.errors.some(
+              (e) => `${e.message}@@${e.line}` === key,
+            );
+            if (!alreadyReported) {
+              this._reportMismatch(
+                `Type error in call ${calleeName}(${argTypeStr})`,
+                node.line,
+              );
+            }
+          }
+        }
+        return returnType;
+      }
       return calleeType.returnType || ANY;
     }
     if (calleeType.kind !== "any") {
@@ -564,10 +705,69 @@ export class TypeChecker extends Visitor {
 
   visitNewExpr(node, param) {
     const calleeType = this.visit(node.callee, param) || ANY;
-    for (const arg of node.args) {
-      this.visit(arg, param);
+    const argTypes = node.args.map((arg) => this.visit(arg, param) || ANY);
+
+    // Re-analyze class constructor with concrete argument types
+    if (calleeType.kind === "class" && calleeType.astNode && !this._reanalysisGuard.has(calleeType.astNode)) {
+      this._reanalysisGuard.add(calleeType.astNode);
+      const saved = this._beginReanalysis();
+      try {
+        const classNode = calleeType.astNode;
+        const classEnv = param.childScope();
+        const thisType = new TypeInfo({ kind: "object", name: classNode.name, properties: {} });
+        classEnv.define("this", thisType);
+
+        for (let i = 0; i < classNode.constructorParams.length; i++) {
+          classEnv.define(classNode.constructorParams[i], argTypes[i] || ANY);
+        }
+
+        for (const stmt of classNode.constructorBody) {
+          this.visit(stmt, classEnv);
+        }
+
+        // Process methods
+        for (const method of classNode.methods) {
+          const methodEnv = classEnv.childScope();
+          const methodParamTypes = method.params.map(() => ANY);
+          for (const p of method.params) {
+            methodEnv.define(p, ANY);
+          }
+
+          const prevReturn = this.currentReturnType;
+          const prevInFunc = this.inFunctionScope;
+          this.currentReturnType = VOID;
+          this.inFunctionScope = true;
+
+          for (const stmt of method.body) {
+            this.visit(stmt, methodEnv);
+          }
+
+          const returnType = this.currentReturnType;
+          this.currentReturnType = prevReturn;
+          this.inFunctionScope = prevInFunc;
+
+          thisType.properties[method.name] = new TypeInfo({
+            kind: "function",
+            paramTypes: methodParamTypes,
+            returnType,
+          });
+        }
+
+        return thisType;
+      } finally {
+        this._reanalysisGuard.delete(calleeType.astNode);
+        this._endReanalysis(saved);
+      }
     }
-    return new TypeInfo({ kind: "object" });
+
+    // If callee is a class, return its instance type (with properties)
+    if (calleeType.kind === "class" && calleeType.instanceType) {
+      return calleeType.instanceType;
+    }
+
+    // Fallback: named object without properties (for constructor functions)
+    const name = node.callee.name || null;
+    return new TypeInfo({ kind: "object", name });
   }
 
   visitMemberExpr(node, param) {
@@ -659,11 +859,13 @@ export class TypeChecker extends Visitor {
     this.currentReturnType = prevReturn;
     this.inFunctionScope = prevInFunc;
 
-    return new TypeInfo({
+    const arrowType = new TypeInfo({
       kind: "function",
       paramTypes,
       returnType,
     });
+    arrowType.astNode = node;
+    return arrowType;
   }
 
   visitTernaryExpr(node, param) {

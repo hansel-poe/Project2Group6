@@ -34,6 +34,9 @@ export class Visitor {
   visitTryStatement(node, param) {
     throw new Error("visitTryStatement not implemented");
   }
+  visitClassDeclaration(node, param) {
+    throw new Error("visitClassDeclaration not implemented");
+  }
   visitExpressionStatement(node, param) {
     throw new Error("visitExpressionStatement not implemented");
   }

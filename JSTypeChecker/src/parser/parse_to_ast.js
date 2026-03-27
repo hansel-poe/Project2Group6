@@ -10,6 +10,7 @@ import {
   ForStatement,
   ExpressionStatement,
   TryStatement,
+  ClassDeclaration,
 } from "../ast/statements.js";
 import {
   BinaryExpr,
@@ -220,12 +221,16 @@ function convertClassDeclaration(node) {
   const ctor = node.body.body.find((m) => m.kind === "constructor");
   const params = ctor ? ctor.value.params.flatMap(extractParamNames) : [];
   const body = ctor ? convertBlockBody(ctor.value.body) : [];
-  return new FunctionDeclaration(
-    node.id.name,
-    params,
-    body,
-    node.loc.start.line,
-  );
+
+  const methods = node.body.body
+    .filter((m) => m.kind !== "constructor")
+    .map((m) => ({
+      name: m.key.name || m.key.value,
+      params: m.value.params.flatMap(extractParamNames),
+      body: convertBlockBody(m.value.body),
+    }));
+
+  return new ClassDeclaration(node.id.name, params, body, methods, node.loc.start.line);
 }
 
 function convertSwitchStatement(node) {

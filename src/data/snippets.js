@@ -152,4 +152,21 @@ function recursiveSum(i = 0, sum = 0) {
 }
 `,
   },
+  {
+    name: "Case 8: Branch analysis with unknown types",
+    code: `function fetchValue(x) {
+  return x;
+}
+
+let val = fetchValue(42);
+
+if (val > 10) {
+  val = "high";
+} else {
+  val = false;
+}
+
+let result = val + 1;
+`,
+  },
 ];
