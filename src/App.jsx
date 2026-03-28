@@ -14,7 +14,12 @@ let z = x + y;
 export default function App() {
   const [code, setCode] = useState(DEFAULT_CODE);
   const [selectedVar, setSelectedVar] = useState("");
+  const [activeErrorTrace, setActiveErrorTrace] = useState(null);
   const editorRef = useRef(null);
+  const monacoRef = useRef(null);
+  const flashTimerRef = useRef(null);
+  const flashDecorRef = useRef([]);
+  const graphFlashTimerRef = useRef(null);
 
   const { errors, warnings, typeFlows, ok, syntaxError } = useTypeChecker(code);
 
@@ -35,12 +40,43 @@ export default function App() {
   );
 
   const handleJumpToLine = (line) => {
-    if (editorRef.current && line) {
-      editorRef.current.revealLineInCenter(line);
-      editorRef.current.setPosition({ lineNumber: line, column: 1 });
-      editorRef.current.focus();
+    const editor = editorRef.current;
+    const monaco = monacoRef.current;
+    if (!editor || !line) return;
+
+    editor.revealLineInCenter(line);
+    editor.setPosition({ lineNumber: line, column: 1 });
+    editor.focus();
+
+    // Flash-highlight the line for 1 second
+    if (monaco) {
+      // Clear any existing flash
+      if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+      flashDecorRef.current = editor.deltaDecorations(flashDecorRef.current, [{
+        range: new monaco.Range(line, 1, line, 1),
+        options: { isWholeLine: true, className: "flash-line-highlight" },
+      }]);
+      flashTimerRef.current = setTimeout(() => {
+        flashDecorRef.current = editor.deltaDecorations(flashDecorRef.current, []);
+      }, 1000);
     }
   };
+
+  const handleCauseSelect = (cause) => {
+    handleJumpToLine(cause.line);
+    if (graphFlashTimerRef.current) clearTimeout(graphFlashTimerRef.current);
+    setActiveErrorTrace([cause]);
+    if (cause.varName && typeFlows[cause.varName]) setSelectedVar(cause.varName);
+    graphFlashTimerRef.current = setTimeout(() => {
+      setActiveErrorTrace(null);
+    }, 1000);
+  };
+
+  // Clear trace when code changes
+  useEffect(() => {
+    setActiveErrorTrace(null);
+    if (graphFlashTimerRef.current) clearTimeout(graphFlashTimerRef.current);
+  }, [code]);
 
   return (
     <div className="app">
@@ -60,6 +96,7 @@ export default function App() {
             warnings={warnings}
             syntaxError={syntaxError}
             editorRef={editorRef}
+            monacoRef={monacoRef}
           />
         </div>
 
@@ -77,6 +114,8 @@ export default function App() {
               flows={selectedFlows}
               varName={selectedVar}
               code={code}
+              highlightedCauses={activeErrorTrace}
+              onJumpToLine={handleJumpToLine}
             />
           </div>
         </div>
@@ -89,6 +128,7 @@ export default function App() {
           syntaxError={syntaxError}
           ok={ok}
           onJumpToLine={handleJumpToLine}
+          onCauseSelect={handleCauseSelect}
         />
       </footer>
     </div>

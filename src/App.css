@@ -111,6 +111,42 @@ body {
   text-decoration: underline;
 }
 
+.error-toggle { font-size: 10px; margin-right: 6px; color: #888; }
+.error-trace { padding: 4px 0 8px 22px; font-size: 12px; }
+.error-trace-title { color: #999; font-size: 11px; margin-bottom: 4px; text-transform: uppercase; letter-spacing: 0.5px; }
+.error-trace-btn {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 5px 10px;
+  margin: 3px 0;
+  background: #2d2d2d;
+  border: 1px solid #444;
+  border-radius: 5px;
+  cursor: pointer;
+  color: #ccc;
+  font-size: 12px;
+  font-family: inherit;
+  transition: background 0.15s, border-color 0.15s;
+}
+.error-trace-btn:hover {
+  background: #3a3a3a;
+  border-color: #ce93d8;
+}
+.trace-var { font-family: "Fira Code", monospace; color: #4fc3f7; font-weight: 600; }
+.trace-type { font-weight: 600; color: #81c784; }
+.trace-line { color: #888; }
+
+/* Flash highlight for editor line when clicking graph nodes */
+.flash-line-highlight {
+  animation: flash-fade 1s ease-out forwards;
+}
+
+@keyframes flash-fade {
+  0% { background: rgba(206, 147, 216, 0.35); }
+  100% { background: transparent; }
+}
+
 .result-warning {
   color: #e2c08d;
   padding: 4px 0;

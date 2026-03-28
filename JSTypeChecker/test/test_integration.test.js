@@ -409,7 +409,7 @@ describe("Named object types", () => {
     expect(result.typeFlows.sound[0].type).toBe("string");
   });
 
-  test("accessing undefined property on class instance returns any", () => {
+  test("accessing undefined property on class instance produces error", () => {
     const result = runSource(`
       class Dog {
         constructor(name) { this.name = name; }
@@ -417,7 +417,8 @@ describe("Named object types", () => {
       let d = new Dog("Rex");
       let val = d.unknown;
     `);
-    expect(result.ok).toBe(true);
+    expect(result.ok).toBe(false);
+    expect(result.errors[0].message).toMatch(/Property 'unknown' does not exist on type 'Dog'/);
     expect(result.typeFlows.val[0].type).toBe("any");
   });
 
@@ -447,11 +448,12 @@ describe("Named object types", () => {
       let cLives = c.lives;
       let dUnknown = d.lives;
     `);
-    expect(result.ok).toBe(true);
+    expect(result.ok).toBe(false);
     // Call-site re-analysis propagates argument types into constructor params
     expect(result.typeFlows.dName[0].type).toBe("string");
     expect(result.typeFlows.cLives[0].type).toBe("number");
-    // d.lives doesn't exist on Dog → falls back to any
+    // d.lives doesn't exist on Dog → error + falls back to any
+    expect(result.errors.some((e) => e.message.match(/Property 'lives' does not exist on type 'Dog'/))).toBe(true);
     expect(result.typeFlows.dUnknown[0].type).toBe("any");
   });
 
@@ -716,5 +718,320 @@ describe("input.js scenario", () => {
 
     expect(result.typeFlows.x[0].type).toBe("number");
     expect(result.typeFlows.flag[0].type).toBe("boolean");
+  });
+});
+
+describe("PropertyMutationFlow", () => {
+  test("property mutation appears in flow", () => {
+    const result = runSource(`
+      class Dog {
+        constructor(name) { this.name = name; }
+      }
+      let d = new Dog("Rex");
+      d.name = "Buddy";
+    `);
+    expect(result.ok).toBe(true);
+    const flows = result.typeFlows.d;
+    const propEntry = flows.find((e) => e.context === "property");
+    expect(propEntry).toBeDefined();
+    expect(propEntry.property).toBe("name");
+    expect(propEntry.propertyType).toBe("string");
+  });
+
+  test("property type change warns", () => {
+    const result = runSource(`
+      class Counter {
+        constructor() { this.count = 0; }
+      }
+      let c = new Counter();
+      c.count = "hello";
+    `);
+    expect(result.warnings.some((w) => w.includes("Property 'count' type changed"))).toBe(true);
+  });
+
+  test("same-type mutation no warning", () => {
+    const result = runSource(`
+      class Counter {
+        constructor() { this.count = 0; }
+      }
+      let c = new Counter();
+      c.count = 5;
+    `);
+    expect(result.warnings.filter((w) => w.includes("Property 'count'"))).toHaveLength(0);
+  });
+
+  test("adding new property produces error", () => {
+    const result = runSource(`
+      let obj = { x: 1 };
+      obj.newProp = 5;
+    `);
+    expect(result.ok).toBe(false);
+    expect(result.errors[0].message).toMatch(/Property 'newProp' does not exist on type 'object'/);
+  });
+
+  test("initial properties recorded on declaration", () => {
+    const result = runSource(`
+      class Dog {
+        constructor(name) { this.name = name; }
+      }
+      let d = new Dog("Rex");
+    `);
+    const firstEntry = result.typeFlows.d[0];
+    expect(firstEntry.properties).toBeDefined();
+    expect(firstEntry.properties.name).toBe("string");
+  });
+
+  test("object literal property mutation warns", () => {
+    const result = runSource(`
+      let obj = { count: 0 };
+      obj.count = "hi";
+    `);
+    expect(result.warnings.some((w) => w.includes("Property 'count' type changed"))).toBe(true);
+  });
+});
+
+describe("ErrorCauseTracing", () => {
+  test("binary mismatch has causes", () => {
+    const result = runSource(`let x = "a";
+let b = x + 1;`);
+    expect(result.ok).toBe(false);
+    const err = result.errors[0];
+    expect(err.causes.length).toBeGreaterThan(0);
+    const xCause = err.causes.find((c) => c.varName === "x");
+    expect(xCause).toBeDefined();
+    expect(xCause.type).toBe("string");
+  });
+
+  test("subtraction mismatch has causes", () => {
+    const result = runSource(`let s = "hi";
+let r = s - 1;`);
+    expect(result.ok).toBe(false);
+    const err = result.errors[0];
+    expect(err.causes.length).toBeGreaterThan(0);
+    const sCause = err.causes.find((c) => c.varName === "s");
+    expect(sCause).toBeDefined();
+    expect(sCause.type).toBe("string");
+  });
+
+  test("const reassignment has cause", () => {
+    const result = runSource(`const c = 5;
+c = 10;`);
+    expect(result.ok).toBe(false);
+    const err = result.errors.find((e) => e.message.match(/Cannot assign to const/));
+    expect(err.causes.length).toBeGreaterThan(0);
+    expect(err.causes[0].varName).toBe("c");
+    expect(err.causes[0].role).toBe("const declaration");
+    expect(err.causes[0].line).toBe(1);
+  });
+
+  test("not callable has cause", () => {
+    const result = runSource(`let f = 5;
+f();`);
+    expect(result.ok).toBe(false);
+    const err = result.errors.find((e) => e.message.match(/not callable/));
+    expect(err.causes.length).toBeGreaterThan(0);
+    expect(err.causes[0].varName).toBe("f");
+    expect(err.causes[0].type).toBe("number");
+  });
+
+  test("undefined variable has no causes", () => {
+    const result = runSource("let z = unknownVar;");
+    expect(result.ok).toBe(false);
+    const err = result.errors[0];
+    expect(err.causes).toHaveLength(0);
+  });
+
+  test("+ chain mismatch has causes for all identifiers", () => {
+    const result = runSource(`let a = "x";
+let b = 1;
+let c = a + b;`);
+    expect(result.ok).toBe(false);
+    const err = result.errors[0];
+    expect(err.causes.length).toBeGreaterThanOrEqual(2);
+    expect(err.causes.find((c) => c.varName === "a")).toBeDefined();
+    expect(err.causes.find((c) => c.varName === "b")).toBeDefined();
+  });
+});
+
+describe("ConstructorFunctionProperties", () => {
+  test("constructor function instance has typed properties", () => {
+    const result = runSource(`
+      function Car(make, model, year) {
+        this.make = make;
+        this.model = model;
+        this.year = year;
+      }
+      let b = new Car("Nissan", "300ZX", 1992);
+    `);
+    expect(result.ok).toBe(true);
+    expect(result.typeFlows.b[0].type).toBe("Car");
+    expect(result.typeFlows.b[0].properties).toBeDefined();
+    expect(result.typeFlows.b[0].properties.make).toBe("string");
+    expect(result.typeFlows.b[0].properties.model).toBe("string");
+    expect(result.typeFlows.b[0].properties.year).toBe("number");
+  });
+
+  test("constructor function property access works", () => {
+    const result = runSource(`
+      function Car(make, year) {
+        this.make = make;
+        this.year = year;
+      }
+      let b = new Car("Nissan", 1992);
+      let m = b.make;
+      let y = b.year;
+    `);
+    expect(result.ok).toBe(true);
+    expect(result.typeFlows.m[0].type).toBe("string");
+    expect(result.typeFlows.y[0].type).toBe("number");
+  });
+
+  test("constructor function non-existent property errors", () => {
+    const result = runSource(`
+      function Car(make, model, year) {
+        this.make = make;
+        this.model = model;
+        this.year = year;
+      }
+      let b = new Car("Nissan", "300ZX", 1992);
+      let x = b.fieldDoesNotExist;
+    `);
+    expect(result.ok).toBe(false);
+    expect(result.errors[0].message).toMatch(/Property 'fieldDoesNotExist' does not exist on type 'Car'/);
+  });
+
+  test("property mutation shows in flow graph", () => {
+    const result = runSource(`
+      function Car(make, model, year) {
+        this.make = make;
+        this.model = model;
+        this.year = year;
+      }
+      let b = new Car("Nissan", "300ZX", 1992);
+      b.make = "Toyota";
+    `);
+    expect(result.ok).toBe(true);
+    const flows = result.typeFlows.b;
+    expect(flows.length).toBeGreaterThanOrEqual(2);
+    const propEntry = flows.find((e) => e.context === "property");
+    expect(propEntry).toBeDefined();
+    expect(propEntry.property).toBe("make");
+    expect(propEntry.propertyType).toBe("string");
+  });
+
+  test("non-existent property error has cause trace", () => {
+    const result = runSource(`
+      function Car(make) {
+        this.make = make;
+      }
+      let b = new Car("Nissan");
+      let x = b.fieldDoesNotExist;
+    `);
+    expect(result.ok).toBe(false);
+    const err = result.errors[0];
+    expect(err.causes.length).toBeGreaterThan(0);
+    expect(err.causes[0].varName).toBe("b");
+    expect(err.causes[0].type).toBe("Car");
+  });
+
+  test("assigning to non-existent property via dot errors", () => {
+    const result = runSource(`
+      function Car(make, model, year) {
+        this.make = make;
+        this.model = model;
+        this.year = year;
+      }
+      let b = new Car("Nissan", "300ZX", 1992);
+      b.hp = 300;
+    `);
+    expect(result.ok).toBe(false);
+    expect(result.errors[0].message).toMatch(/Property 'hp' does not exist on type 'Car'/);
+  });
+
+  test("assigning to non-existent property via bracket errors", () => {
+    const result = runSource(`
+      function Car(make, model, year) {
+        this.make = make;
+        this.model = model;
+        this.year = year;
+      }
+      let b = new Car("Nissan", "300ZX", 1992);
+      b["hp"] = 300;
+    `);
+    expect(result.ok).toBe(false);
+    expect(result.errors[0].message).toMatch(/Property 'hp' does not exist on type 'Car'/);
+  });
+
+  test("reading non-existent property via bracket errors", () => {
+    const result = runSource(`
+      function Car(make) {
+        this.make = make;
+      }
+      let b = new Car("Nissan");
+      let x = b["hp"];
+    `);
+    expect(result.ok).toBe(false);
+    expect(result.errors[0].message).toMatch(/Property 'hp' does not exist on type 'Car'/);
+  });
+});
+
+describe("FunctionReturnPaths", () => {
+  test("function with multiple return types merges correctly", () => {
+    const result = runSource(`
+      function classify(x) {
+        if (x > 0) return "positive";
+        return -1;
+      }
+      let r = classify(5);
+    `);
+    expect(result.typeFlows.r[0].type).toBe("string | number");
+  });
+
+  test("function call flow entry has returnPaths", () => {
+    const result = runSource(`
+      function classify(x) {
+        if (x > 0) return "positive";
+        return -1;
+      }
+      let r = classify(5);
+    `);
+    const flow = result.typeFlows.r[0];
+    expect(flow.functionCall).toBeDefined();
+    expect(flow.functionCall.functionName).toBe("classify");
+    expect(flow.functionCall.returnPaths.length).toBe(2);
+  });
+
+  test("single return type has returnPaths with one entry", () => {
+    const result = runSource(`
+      function add(a, b) { return a + b; }
+      let r = add(1, 2);
+    `);
+    const flow = result.typeFlows.r[0];
+    expect(flow.functionCall).toBeDefined();
+    expect(flow.functionCall.returnPaths.length).toBe(1);
+    expect(flow.functionCall.returnPaths[0].type).toBe("number");
+  });
+
+  test("function with no return has implicit undefined path", () => {
+    const result = runSource(`
+      function noop() {}
+      let r = noop();
+    `);
+    expect(result.typeFlows.r[0].type).toBe("void");
+  });
+
+  test("assignment from function call has returnPaths", () => {
+    const result = runSource(`
+      function pick(x) {
+        if (x) return 1;
+        return "no";
+      }
+      let r = 0;
+      r = pick(true);
+    `);
+    const flows = result.typeFlows.r;
+    const callFlow = flows.find((f) => f.functionCall);
+    expect(callFlow).toBeDefined();
+    expect(callFlow.functionCall.functionName).toBe("pick");
   });
 });

@@ -52,7 +52,11 @@ let y = a + 1;
 let label = "total";
 
 for (let i = 0; i < 5; i++) {
-  sum = sum + i;
+  if (label === "total") {
+    sum = "cow"
+  } else {
+    sum = sum + i;
+  }
 }
 
 if (sum > 10) {
@@ -153,7 +157,23 @@ function recursiveSum(i = 0, sum = 0) {
 `,
   },
   {
-    name: "Case 8: Branch analysis with unknown types",
+    name: "Case 8: Function return paths",
+    code: `function classify(score) {
+  if (score >= 90) {
+    return "A";
+  }
+  if (score >= 60) {
+    return "pass";
+  }
+  return -1;
+}
+
+let grade = classify(85);
+let label = "Grade: " + grade;
+`,
+  },
+  {
+    name: "Case 9: Branch analysis with unknown types",
     code: `function fetchValue(x) {
   return x;
 }

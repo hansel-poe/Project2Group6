@@ -213,10 +213,11 @@ export class TypeEnvironment {
 }
 
 export class TypeCheckError {
-  constructor(message, line = null, column = null) {
+  constructor(message, line = null, column = null, causes = []) {
     this.message = message;
     this.line = line;
     this.column = column;
+    this.causes = causes; // [{ varName, type, line, role }]
   }
 
   toString() {

@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState, useEffect } from "react";
 
 function parseWarningLine(warning) {
   const match = warning.match(/at line (\d+)$/);
@@ -16,9 +16,24 @@ export default function ResultsPanel({
   syntaxError,
   ok,
   onJumpToLine,
+  onCauseSelect,
 }) {
-  const handleClick = (line) => {
-    if (line && onJumpToLine) onJumpToLine(line);
+  const [expandedIdx, setExpandedIdx] = useState(null);
+
+  // Reset expanded state when errors change
+  useEffect(() => {
+    setExpandedIdx(null);
+  }, [errors]);
+
+  const handleErrorClick = (err, idx) => {
+    const hasCauses = err.causes && err.causes.length > 0;
+    if (hasCauses) {
+      // Accordion: only toggle, no highlighting
+      setExpandedIdx(expandedIdx === idx ? null : idx);
+    } else {
+      // No accordion: flash the editor line
+      if (onJumpToLine && err.line) onJumpToLine(err.line);
+    }
   };
 
   if (ok && !syntaxError && errors.length === 0 && warnings.length === 0) {
@@ -38,7 +53,7 @@ export default function ResultsPanel({
             <div
               key={`syn-${i}`}
               className="result-error"
-              onClick={() => handleClick(line)}
+              onClick={() => { if (line && onJumpToLine) onJumpToLine(line); }}
             >
               Syntax Error: {msg}
             </div>
@@ -46,12 +61,37 @@ export default function ResultsPanel({
         })}
 
       {errors.map((err, i) => (
-        <div
-          key={`err-${i}`}
-          className="result-error"
-          onClick={() => handleClick(err.line)}
-        >
-          Line {err.line}: {err.message}
+        <div key={`err-${i}`}>
+          <div
+            className="result-error"
+            onClick={() => handleErrorClick(err, i)}
+          >
+            {err.causes && err.causes.length > 0 && (
+              <span className="error-toggle">
+                {expandedIdx === i ? "\u25BC" : "\u25B6"}
+              </span>
+            )}
+            Line {err.line}: {err.message}
+          </div>
+          {expandedIdx === i && err.causes && err.causes.length > 0 && (
+            <div className="error-trace">
+              <div className="error-trace-title">Root cause:</div>
+              {err.causes.map((cause, ci) => (
+                <button
+                  key={ci}
+                  className="error-trace-btn"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (onCauseSelect) onCauseSelect(cause);
+                  }}
+                >
+                  <span className="trace-var">{cause.varName}</span> was set to{" "}
+                  <span className="trace-type">{cause.type}</span>{" "}
+                  <span className="trace-line">at line {cause.line}</span>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       ))}
 
@@ -61,7 +101,7 @@ export default function ResultsPanel({
           <div
             key={`warn-${i}`}
             className="result-warning"
-            onClick={() => handleClick(line)}
+            onClick={() => { if (line && onJumpToLine) onJumpToLine(line); }}
           >
             {warn}
           </div>
