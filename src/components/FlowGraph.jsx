@@ -12,14 +12,22 @@ import { buildFlowGraph, colorForType } from "../lib/flowGraphBuilder.js";
 
 function FlowNodeComponent({ data }) {
   const color = colorForType(data.type);
+  const classNames = ["flow-node"];
+  if (data.inLoop) classNames.push("flow-node--loop");
+  if (data.isPropertyMutation) classNames.push("flow-node--property");
+  if (data.highlighted) classNames.push("flow-node--highlighted");
+  const handleLineClick = (e) => {
+    e.stopPropagation();
+    if (data.onJumpToLine) data.onJumpToLine(data.line);
+  };
   return (
-    <div className={`flow-node${data.inLoop ? " flow-node--loop" : ""}`}>
+    <div className={classNames.join(" ")}>
       <Handle type="target" position={Position.Top} className="flow-handle" />
       <div className="flow-node-header">
         <code className="flow-node-code">
           {data.codeLine || `line ${data.line}`}
         </code>
-        <span className="flow-node-line">L{data.line}</span>
+        <span className="flow-node-line flow-node-line--clickable" onClick={handleLineClick}>L{data.line}</span>
       </div>
       <div className="flow-node-body">
         <span className="flow-node-type" style={{ background: color }}>
@@ -27,6 +35,16 @@ function FlowNodeComponent({ data }) {
         </span>
         <span className="flow-node-desc">{data.description}</span>
       </div>
+      {data.properties && (
+        <div className="flow-node-properties">
+          {Object.entries(data.properties).map(([k, v]) => (
+            <div key={k} className="flow-node-prop">
+              <span className="flow-node-prop-name">.{k}</span>
+              <span className="flow-node-prop-type" style={{ background: colorForType(v) }}>{v}</span>
+            </div>
+          ))}
+        </div>
+      )}
       <Handle
         type="source"
         position={Position.Bottom}
@@ -39,6 +57,10 @@ function FlowNodeComponent({ data }) {
 // ─── Custom node: collapsible loop block ────────────────────────────────
 
 function LoopNodeComponent({ data }) {
+  const handleLineClick = (e) => {
+    e.stopPropagation();
+    if (data.onJumpToLine) data.onJumpToLine(data.loopLine);
+  };
   return (
     <div
       className={`loop-node${data.collapsed ? " loop-node--collapsed" : ""}`}
@@ -49,6 +71,7 @@ function LoopNodeComponent({ data }) {
           {data.collapsed ? "\u25B6" : "\u25BC"}
         </span>
         <code className="loop-node-code">{data.loopLabel}</code>
+        <span className="flow-node-line flow-node-line--clickable" onClick={handleLineClick}>L{data.loopLine}</span>
       </div>
       {data.collapsed && (
         <div className="loop-node-summary">
@@ -96,15 +119,44 @@ function LoopNodeComponent({ data }) {
   );
 }
 
+function FunctionCallNodeComponent({ data }) {
+  const handleLineClick = (e) => {
+    e.stopPropagation();
+    if (data.onJumpToLine) data.onJumpToLine(data.line);
+  };
+  return (
+    <div className="fn-call-node">
+      <Handle type="target" position={Position.Top} className="flow-handle" />
+      <div className="fn-call-node-header">
+        <span className="fn-call-node-icon">{"\u0192"}</span>
+        <code className="fn-call-node-name">{data.functionName}()</code>
+        <span className="flow-node-line flow-node-line--clickable" onClick={handleLineClick}>L{data.line}</span>
+      </div>
+      <div className="fn-call-node-code">
+        <code>{data.codeLine}</code>
+      </div>
+      <Handle
+        type="source"
+        position={Position.Bottom}
+        className="flow-handle"
+      />
+    </div>
+  );
+}
+
 function MergeNodeComponent({ data }) {
   const resultColor = colorForType(data.type);
+  const handleLineClick = (e) => {
+    e.stopPropagation();
+    if (data.onJumpToLine) data.onJumpToLine(data.line);
+  };
   return (
     <div className="merge-node">
       <Handle type="target" position={Position.Top} className="flow-handle" />
       <div className="merge-node-header">
         <span className="merge-node-icon">{"\u2B63"}</span>
         <span className="merge-node-title">branches merge</span>
-        <span className="merge-node-line">L{data.line}</span>
+        <span className="merge-node-line flow-node-line--clickable" onClick={handleLineClick}>L{data.line}</span>
       </div>
       <div className="merge-node-branches">
         {data.branches.map((b, idx) => (
@@ -140,10 +192,11 @@ function MergeNodeComponent({ data }) {
 const nodeTypes = {
   flowNode: FlowNodeComponent,
   loopNode: LoopNodeComponent,
+  functionCallNode: FunctionCallNodeComponent,
   mergeNode: MergeNodeComponent,
 };
 
-export default function FlowGraph({ flows, varName, code }) {
+export default function FlowGraph({ flows, varName, code, highlightedCauses, onJumpToLine }) {
   const [expandedLoops, setExpandedLoops] = useState(new Set());
 
   useEffect(() => {
@@ -159,10 +212,34 @@ export default function FlowGraph({ flows, varName, code }) {
     });
   }, []);
 
-  const { nodes, edges } = useMemo(
+  const { nodes: rawNodes, edges } = useMemo(
     () => buildFlowGraph(flows, varName, code, expandedLoops),
     [flows, varName, code, expandedLoops],
   );
+
+  const highlightedLines = useMemo(() => {
+    if (!highlightedCauses) return new Set();
+    const lines = new Set();
+    for (const c of highlightedCauses) {
+      if (c.varName === varName) lines.add(c.line);
+    }
+    return lines;
+  }, [highlightedCauses, varName]);
+
+  const nodes = useMemo(() => {
+    return rawNodes.map((n) => {
+      const needsHighlight = highlightedLines.size > 0 && n.data.line && highlightedLines.has(n.data.line);
+      if (!onJumpToLine && !needsHighlight) return n;
+      return {
+        ...n,
+        data: {
+          ...n.data,
+          ...(onJumpToLine ? { onJumpToLine } : {}),
+          ...(needsHighlight ? { highlighted: true } : {}),
+        },
+      };
+    });
+  }, [rawNodes, highlightedLines, onJumpToLine]);
 
   const onNodeClick = useCallback(
     (_event, node) => {

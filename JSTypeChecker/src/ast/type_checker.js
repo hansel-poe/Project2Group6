@@ -15,6 +15,7 @@ import {
   getKinds,
   typesMatch,
 } from "./program.js";
+import { BinaryExpr, Identifier } from "./expressions.js";
 
 /**
  * Visitor that walks the AST and performs type inference/checking.
@@ -29,6 +30,8 @@ export class TypeChecker extends Visitor {
     this.currentLoopLine = null;
     this.currentBranchContext = null;
     this._reanalysisGuard = new Set();
+    this._currentReturnPaths = [];
+    this._pendingCallInfo = null;
   }
 
   /**
@@ -149,6 +152,10 @@ export class TypeChecker extends Visitor {
         this.result.typeFlows[name] = [];
       }
       const entry = { line, type: String(type) };
+      if (this._pendingCallInfo) {
+        entry.functionCall = this._pendingCallInfo;
+        this._pendingCallInfo = null;
+      }
       if (this.loopDepth > 0) {
         entry.context = "loop";
         entry.loopLine = this.currentLoopLine;
@@ -158,6 +165,31 @@ export class TypeChecker extends Visitor {
         entry.branchLine = this.currentBranchContext.line;
       }
       this.result.typeFlows[name].push(entry);
+    }
+  }
+
+  /**
+   * Record a property-mutation flow entry for a global variable.
+   */
+  _recordPropertyFlow(objName, line, propName, newType, prevType, objType, env) {
+    if (env.isDefinedInRoot(objName)) {
+      if (!this.result.typeFlows[objName]) {
+        this.result.typeFlows[objName] = [];
+      }
+      const entry = {
+        line,
+        type: String(objType),
+        context: "property",
+        property: propName,
+        propertyType: String(newType),
+      };
+      if (prevType) entry.prevPropertyType = String(prevType);
+      if (this.loopDepth > 0) entry.loopLine = this.currentLoopLine;
+      if (this.currentBranchContext) {
+        entry.branch = this.currentBranchContext.type;
+        entry.branchLine = this.currentBranchContext.line;
+      }
+      this.result.typeFlows[objName].push(entry);
     }
   }
 
@@ -186,10 +218,56 @@ export class TypeChecker extends Visitor {
   }
 
   /**
+   * Return the variable name if node is an Identifier, else null.
+   */
+  _extractVarName(node) {
+    return node instanceof Identifier ? node.name : null;
+  }
+
+  /**
+   * Find the most recent typeFlow entry for varName at or before beforeLine.
+   */
+  _findCause(varName, beforeLine) {
+    const flows = this.result.typeFlows[varName];
+    if (!flows) return null;
+    let best = null;
+    for (const entry of flows) {
+      if (entry.line <= beforeLine) best = entry;
+    }
+    return best;
+  }
+
+  /**
+   * Walk a binary expression tree, extract all Identifier leaves,
+   * and look up their most recent flow entry as causes.
+   */
+  _collectBinaryCauses(node, errorLine) {
+    const causes = [];
+    const seen = new Set();
+    const walk = (n) => {
+      if (n instanceof BinaryExpr) {
+        walk(n.left);
+        walk(n.right);
+        return;
+      }
+      const varName = this._extractVarName(n);
+      if (varName && !seen.has(varName)) {
+        seen.add(varName);
+        const entry = this._findCause(varName, errorLine);
+        if (entry) {
+          causes.push({ varName, type: entry.type, line: entry.line, role: "operand" });
+        }
+      }
+    };
+    walk(node);
+    return causes;
+  }
+
+  /**
    * Report a type mismatch as an error regardless of scope.
    */
-  _reportMismatch(message, line) {
-    this.result.errors.push(new TypeCheckError(message, line));
+  _reportMismatch(message, line, causes = []) {
+    this.result.errors.push(new TypeCheckError(message, line, null, causes));
   }
 
   // --- Statement visitors ---
@@ -205,12 +283,25 @@ export class TypeChecker extends Visitor {
   }
 
   visitVarDeclaration(node, param) {
+    this._pendingCallInfo = null;
     let type = UNDEFINED;
     if (node.init) {
       type = this.visit(node.init, param) || UNDEFINED;
     }
     param.define(node.name, type, node.kind === "const");
     this._recordTypeFlow(node.name, node.line, type, param);
+
+    // Attach field types for objects with properties (skip methods)
+    if (type.kind === "object" && type.properties && Object.keys(type.properties).length > 0) {
+      const flows = this.result.typeFlows[node.name];
+      if (flows && flows.length > 0) {
+        const lastEntry = flows[flows.length - 1];
+        lastEntry.properties = {};
+        for (const [k, v] of Object.entries(type.properties)) {
+          if (v.kind !== "function") lastEntry.properties[k] = String(v);
+        }
+      }
+    }
   }
 
   visitClassDeclaration(node, param) {
@@ -267,6 +358,7 @@ export class TypeChecker extends Visitor {
   }
 
   visitAssignment(node, param) {
+    this._pendingCallInfo = null;
     const valueType = this.visit(node.value, param) || ANY;
 
     // Handle this.prop = value (class constructor property tracking)
@@ -275,6 +367,43 @@ export class TypeChecker extends Visitor {
       if (thisType && thisType.kind === "object") {
         if (!thisType.properties) thisType.properties = {};
         thisType.properties[node.target.property] = valueType;
+      }
+    }
+
+    // Handle obj.prop = value (property mutation on a known object)
+    if (node.target.object && node.target.object.name !== "this" && node.target.property) {
+      const objName = node.target.object.name;
+      const propName = node.target.property;
+      const objType = param.lookup(objName);
+
+      if (objType && objType.kind === "object" && objType.properties) {
+        if (!(propName in objType.properties)) {
+          // Property does not exist on this object type
+          const typeName = objType.name || "object";
+          const causes = [];
+          const entry = this._findCause(objName, node.line);
+          if (entry) causes.push({ varName: objName, type: entry.type, line: entry.line, role: "object" });
+          this.result.errors.push(
+            new TypeCheckError(
+              `Property '${propName}' does not exist on type '${typeName}'`,
+              node.line,
+              null,
+              causes,
+            ),
+          );
+        } else {
+          const prevType = objType.properties[propName];
+
+          // Warn if property type changes
+          if (prevType && prevType.kind !== "any" && valueType.kind !== "any" && !typesMatch(prevType, valueType)) {
+            this.result.warnings.push(
+              `Property '${propName}' type changed from ${prevType} to ${valueType} at line ${node.line}`
+            );
+          }
+
+          objType.properties[propName] = valueType;
+          this._recordPropertyFlow(objName, node.line, propName, valueType, prevType, objType, param);
+        }
       }
     }
 
@@ -288,10 +417,16 @@ export class TypeChecker extends Visitor {
       } else {
         const success = param.assign(node.target.name, valueType);
         if (!success) {
+          const declFlow = this.result.typeFlows[node.target.name];
+          const declLine = declFlow && declFlow.length > 0 ? declFlow[0].line : null;
           this.result.errors.push(
             new TypeCheckError(
               `Cannot assign to const ${node.target.name}`,
               node.line,
+              null,
+              declLine
+                ? [{ varName: node.target.name, type: String(existing), line: declLine, role: "const declaration" }]
+                : [],
             ),
           );
         }
@@ -316,8 +451,10 @@ export class TypeChecker extends Visitor {
 
     const prevReturn = this.currentReturnType;
     const prevInFunc = this.inFunctionScope;
+    const prevPaths = this._currentReturnPaths;
     this.currentReturnType = VOID;
     this.inFunctionScope = true;
+    this._currentReturnPaths = [];
 
     for (const stmt of node.body) {
       this.visit(stmt, funcEnv);
@@ -326,6 +463,7 @@ export class TypeChecker extends Visitor {
     const returnType = this.currentReturnType;
     this.currentReturnType = prevReturn;
     this.inFunctionScope = prevInFunc;
+    this._currentReturnPaths = prevPaths;
 
     // Update provisional type with actual return type
     funcType.returnType = returnType;
@@ -334,10 +472,20 @@ export class TypeChecker extends Visitor {
   visitReturnStatement(node, param) {
     if (node.value) {
       const type = this.visit(node.value, param) || UNDEFINED;
-      this.currentReturnType = type;
+      if (this.currentReturnType === VOID) {
+        this.currentReturnType = type;
+      } else {
+        this.currentReturnType = mergeTypes(this.currentReturnType, type);
+      }
+      this._currentReturnPaths.push({ type: String(type), line: node.line });
       return type;
     }
-    this.currentReturnType = UNDEFINED;
+    if (this.currentReturnType === VOID) {
+      this.currentReturnType = UNDEFINED;
+    } else {
+      this.currentReturnType = mergeTypes(this.currentReturnType, UNDEFINED);
+    }
+    this._currentReturnPaths.push({ type: "undefined", line: node.line });
     return UNDEFINED;
   }
 
@@ -526,12 +674,88 @@ export class TypeChecker extends Visitor {
   }
 
   visitExpressionStatement(node, param) {
-    return this.visit(node.expression, param);
+    const result = this.visit(node.expression, param);
+    this._pendingCallInfo = null;
+    return result;
   }
 
   // --- Expression visitors ---
 
+  /**
+   * Flatten a + chain into its leaf operand types.
+   * Recurses directly on + nodes (bypassing visitor dispatch) so that
+   * only the outermost + in a chain calls visitBinaryExpr.
+   */
+  _flattenPlusTypes(node, param) {
+    if (node instanceof BinaryExpr && node.op === "+") {
+      const leftTypes = this._flattenPlusTypes(node.left, param);
+      const rightTypes = this._flattenPlusTypes(node.right, param);
+      return [...leftTypes, ...rightTypes];
+    }
+    const type = this.visit(node, param) || ANY;
+    return [type];
+  }
+
+  /**
+   * Compute the result type of a single a + b operation.
+   */
+  _plusResultType(leftType, rightType) {
+    const leftKinds = getKinds(leftType);
+    const rightKinds = getKinds(rightType);
+
+    if (
+      leftKinds.every((k) => k === "string") &&
+      rightKinds.every((k) => k === "string")
+    ) {
+      return STRING;
+    }
+    if (
+      leftKinds.every((k) => k === "number" || k === "any") &&
+      rightKinds.every((k) => k === "number" || k === "any")
+    ) {
+      return NUMBER;
+    }
+    if (leftKinds.includes("string") || rightKinds.includes("string")) {
+      if (leftKinds.includes("number") || rightKinds.includes("number")) {
+        return mergeTypes(STRING, NUMBER);
+      }
+      return STRING;
+    }
+    return mergeTypes(leftType, rightType);
+  }
+
   visitBinaryExpr(node, param) {
+    // For + chains, flatten all operands and report a single combined error
+    if (node.op === "+") {
+      const operandTypes = this._flattenPlusTypes(node, param);
+
+      // Check if any adjacent pair has mismatched types
+      let hasMismatch = false;
+      for (let i = 0; i < operandTypes.length - 1; i++) {
+        if (!typesMatch(operandTypes[i], operandTypes[i + 1])) {
+          hasMismatch = true;
+          break;
+        }
+      }
+
+      if (hasMismatch) {
+        const typeStr = operandTypes.map((t) => String(t)).join(" + ");
+        const causes = this._collectBinaryCauses(node, node.line);
+        this._reportMismatch(
+          `Type mismatch in '+': ${typeStr}`,
+          node.line,
+          causes,
+        );
+      }
+
+      // Fold left-to-right to compute result type
+      let result = operandTypes[0];
+      for (let i = 1; i < operandTypes.length; i++) {
+        result = this._plusResultType(result, operandTypes[i]);
+      }
+      return result;
+    }
+
     const leftType = this.visit(node.left, param) || ANY;
     const rightType = this.visit(node.right, param) || ANY;
 
@@ -542,44 +766,12 @@ export class TypeChecker extends Visitor {
       node.op !== "in" &&
       !typesMatch(leftType, rightType)
     ) {
+      const causes = this._collectBinaryCauses(node, node.line);
       this._reportMismatch(
         `Type mismatch in '${node.op}': ${leftType} ${node.op} ${rightType}`,
         node.line,
+        causes,
       );
-    }
-
-    // Determine return type based on operator category
-
-    // String concatenation with +
-    if (node.op === "+") {
-      const leftKinds = getKinds(leftType);
-      const rightKinds = getKinds(rightType);
-
-      // Both sides are purely string → string
-      if (
-        leftKinds.every((k) => k === "string") &&
-        rightKinds.every((k) => k === "string")
-      ) {
-        return STRING;
-      }
-      // Both sides are purely number/any → number
-      if (
-        leftKinds.every((k) => k === "number" || k === "any") &&
-        rightKinds.every((k) => k === "number" || k === "any")
-      ) {
-        return NUMBER;
-      }
-      // One side is a union containing string (e.g. string | number + number):
-      // if the union resolves to string → string, if number → number.
-      // Result is a union of the possible outcomes.
-      if (leftKinds.includes("string") || rightKinds.includes("string")) {
-        // If either side also includes number, result could be string or number
-        if (leftKinds.includes("number") || rightKinds.includes("number")) {
-          return mergeTypes(STRING, NUMBER);
-        }
-        return STRING;
-      }
-      return mergeTypes(leftType, rightType);
     }
 
     // Arithmetic
@@ -626,9 +818,16 @@ export class TypeChecker extends Visitor {
     }
     if (node.op === "-") {
       if (operandType.kind !== "number" && operandType.kind !== "any") {
+        const causes = [];
+        const varName = this._extractVarName(node.operand);
+        if (varName) {
+          const entry = this._findCause(varName, node.line);
+          if (entry) causes.push({ varName, type: entry.type, line: entry.line, role: "operand" });
+        }
         this._reportMismatch(
           `Operand of unary '-' must be number, got ${operandType}`,
           node.line,
+          causes,
         );
       }
       return NUMBER;
@@ -646,6 +845,7 @@ export class TypeChecker extends Visitor {
         this._reanalysisGuard.add(calleeType.astNode);
         const saved = this._beginReanalysis();
         let returnType;
+        let returnPaths;
         try {
           const funcNode = calleeType.astNode;
           const funcEnv = param.childScope();
@@ -656,8 +856,10 @@ export class TypeChecker extends Visitor {
 
           const prevReturn = this.currentReturnType;
           const prevInFunc = this.inFunctionScope;
+          const prevPaths = this._currentReturnPaths;
           this.currentReturnType = VOID;
           this.inFunctionScope = true;
+          this._currentReturnPaths = [];
 
           if (Array.isArray(funcNode.body)) {
             for (const stmt of funcNode.body) {
@@ -666,11 +868,14 @@ export class TypeChecker extends Visitor {
           } else {
             // Arrow function expression body
             this.currentReturnType = this.visit(funcNode.body, funcEnv) || UNDEFINED;
+            this._currentReturnPaths.push({ type: String(this.currentReturnType), line: funcNode.line });
           }
 
           returnType = this.currentReturnType;
+          returnPaths = this._currentReturnPaths;
           this.currentReturnType = prevReturn;
           this.inFunctionScope = prevInFunc;
+          this._currentReturnPaths = prevPaths;
         } finally {
           this._reanalysisGuard.delete(calleeType.astNode);
           const reanalysisErrors = this._endReanalysis(saved);
@@ -691,13 +896,24 @@ export class TypeChecker extends Visitor {
             }
           }
         }
+        // Expose return paths for flow recording
+        const calleeName = node.callee.name || node.callee.property || "function";
+        if (returnPaths && returnPaths.length > 0) {
+          this._pendingCallInfo = { functionName: calleeName, returnPaths };
+        }
         return returnType;
       }
       return calleeType.returnType || ANY;
     }
     if (calleeType.kind !== "any") {
+      const causes = [];
+      const calleeName = this._extractVarName(node.callee);
+      if (calleeName) {
+        const entry = this._findCause(calleeName, node.line);
+        if (entry) causes.push({ varName: calleeName, type: entry.type, line: entry.line, role: "callee" });
+      }
       this.result.errors.push(
-        new TypeCheckError(`${calleeType} is not callable`, node.line),
+        new TypeCheckError(`${calleeType} is not callable`, node.line, null, causes),
       );
     }
     return ANY;
@@ -765,7 +981,36 @@ export class TypeChecker extends Visitor {
       return calleeType.instanceType;
     }
 
-    // Fallback: named object without properties (for constructor functions)
+    // Re-analyze constructor function with concrete argument types
+    if (calleeType.kind === "function" && calleeType.astNode && !this._reanalysisGuard.has(calleeType.astNode)) {
+      this._reanalysisGuard.add(calleeType.astNode);
+      const saved = this._beginReanalysis();
+      try {
+        const funcNode = calleeType.astNode;
+        const funcEnv = param.childScope();
+        const name = node.callee.name || null;
+        const thisType = new TypeInfo({ kind: "object", name, properties: {} });
+        funcEnv.define("this", thisType);
+
+        const params = funcNode.params || [];
+        for (let i = 0; i < params.length; i++) {
+          funcEnv.define(params[i], argTypes[i] || ANY);
+        }
+
+        if (Array.isArray(funcNode.body)) {
+          for (const stmt of funcNode.body) {
+            this.visit(stmt, funcEnv);
+          }
+        }
+
+        return thisType;
+      } finally {
+        this._reanalysisGuard.delete(calleeType.astNode);
+        this._endReanalysis(saved);
+      }
+    }
+
+    // Fallback: named object without properties
     const name = node.callee.name || null;
     return new TypeInfo({ kind: "object", name });
   }
@@ -773,7 +1018,26 @@ export class TypeChecker extends Visitor {
   visitMemberExpr(node, param) {
     const objType = this.visit(node.object, param) || ANY;
     if (objType.kind === "object" && objType.properties) {
-      return objType.properties[node.property] || ANY;
+      if (node.property in objType.properties) {
+        return objType.properties[node.property];
+      }
+      // Property does not exist on this object type
+      const objName = this._extractVarName(node.object);
+      const typeName = objType.name || "object";
+      const causes = [];
+      if (objName) {
+        const entry = this._findCause(objName, node.line);
+        if (entry) causes.push({ varName: objName, type: entry.type, line: entry.line, role: "object" });
+      }
+      this.result.errors.push(
+        new TypeCheckError(
+          `Property '${node.property}' does not exist on type '${typeName}'`,
+          node.line,
+          null,
+          causes,
+        ),
+      );
+      return ANY;
     }
     return ANY;
   }
@@ -843,8 +1107,10 @@ export class TypeChecker extends Visitor {
 
     const prevReturn = this.currentReturnType;
     const prevInFunc = this.inFunctionScope;
+    const prevPaths = this._currentReturnPaths;
     this.currentReturnType = VOID;
     this.inFunctionScope = true;
+    this._currentReturnPaths = [];
 
     if (Array.isArray(node.body)) {
       for (const stmt of node.body) {
@@ -858,6 +1124,7 @@ export class TypeChecker extends Visitor {
     const returnType = this.currentReturnType;
     this.currentReturnType = prevReturn;
     this.inFunctionScope = prevInFunc;
+    this._currentReturnPaths = prevPaths;
 
     const arrowType = new TypeInfo({
       kind: "function",

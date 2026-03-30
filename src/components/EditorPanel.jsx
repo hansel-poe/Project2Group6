@@ -18,6 +18,7 @@ export default function EditorPanel({
   warnings,
   syntaxError,
   editorRef,
+  monacoRef: externalMonacoRef,
 }) {
   const monacoRef = useRef(null);
 
@@ -74,9 +75,10 @@ export default function EditorPanel({
     (editor, monaco) => {
       editorRef.current = editor;
       monacoRef.current = monaco;
+      if (externalMonacoRef) externalMonacoRef.current = monaco;
       updateMarkers(editor, monaco);
     },
-    [editorRef, updateMarkers],
+    [editorRef, externalMonacoRef, updateMarkers],
   );
 
   React.useEffect(() => {
