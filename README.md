@@ -1,3 +1,5 @@
+### Go to INSTRUCTIONS.md to see how to set up project
+
 # Check-in 1
 
 ## Ideas so far:
@@ -253,7 +255,6 @@ The goals of the study are to assess:
 - Original plan included the visualization component as part of Check-in 4. This has been deferred to Check-in 5 to prioritize getting the type-checking logic correct and fully tested first.
 - Check-in 5 will now include: visualization (code highlighting + value flow graphs with collapsible loop blocks), union types for branch-dependent variables, integration tests, advanced function parameter type inference, and final user study results.
 
-
-
 # Check-in 5
+
 We’re currently finalizing the details for our last user study, which is scheduled to be completed by Monday. Since it hasn’t been conducted yet, we don’t have new feedback at this point, but we plan to use the results to make any final adjustments if needed. For the video, we expect to have a script ready by Tuesday or Wednesday, and we’ve planned to finish recording by next Friday in time for submission. Overall, we’re staying on track with our timeline from Check-in 2, having completed most of our core features and shifting focus now to testing, polishing, and preparing deliverables.
