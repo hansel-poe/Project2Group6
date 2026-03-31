@@ -1035,3 +1035,74 @@ describe("FunctionReturnPaths", () => {
     expect(callFlow.functionCall.functionName).toBe("pick");
   });
 });
+
+describe("NestedFlowAncestry", () => {
+  test("nested loop and branch flows keep full ancestry", () => {
+    const result = runSource(`
+      let x = 0;
+      for (let i = 0; i < 3; i++) {
+        for (let j = 0; j < 2; j++) {
+          if (i === 0) {
+            if (j === 0) {
+              x = "origin";
+            } else {
+              x = true;
+            }
+          } else {
+            x = i + j;
+          }
+        }
+      }
+    `);
+
+    const flows = result.typeFlows.x;
+    const origin = flows.find((flow) => flow.line === 7);
+    const innerElse = flows.find((flow) => flow.line === 9);
+    const outerElse = flows.find((flow) => flow.line === 12);
+    const innerBranchMerge = flows.find(
+      (flow) => flow.context === "merge" && flow.line === 6,
+    );
+    const outerBranchMerge = flows.find(
+      (flow) => flow.context === "merge" && flow.line === 5,
+    );
+    const innerLoopMerge = flows.find(
+      (flow) => flow.context === "merge" && flow.line === 4,
+    );
+    const outerLoopMerge = flows.find(
+      (flow) => flow.context === "merge" && flow.line === 3,
+    );
+
+    expect(origin.loopPath).toEqual([3, 4]);
+    expect(origin.branchPath).toEqual([
+      { line: 5, type: "if-then" },
+      { line: 6, type: "if-then" },
+    ]);
+
+    expect(innerElse.loopPath).toEqual([3, 4]);
+    expect(innerElse.branchPath).toEqual([
+      { line: 5, type: "if-then" },
+      { line: 6, type: "if-else" },
+    ]);
+
+    expect(outerElse.loopPath).toEqual([3, 4]);
+    expect(outerElse.branchPath).toEqual([{ line: 5, type: "if-else" }]);
+
+    expect(innerBranchMerge.branchLine).toBe(6);
+    expect(innerBranchMerge.loopPath).toEqual([3, 4]);
+    expect(innerBranchMerge.branchPath).toEqual([
+      { line: 5, type: "if-then" },
+    ]);
+
+    expect(outerBranchMerge.branchLine).toBe(5);
+    expect(outerBranchMerge.loopPath).toEqual([3, 4]);
+    expect(outerBranchMerge.branchPath ?? []).toEqual([]);
+
+    expect(innerLoopMerge.branchLine).toBe(4);
+    expect(innerLoopMerge.loopPath).toEqual([3]);
+    expect(innerLoopMerge.branchPath ?? []).toEqual([]);
+
+    expect(outerLoopMerge.branchLine).toBe(3);
+    expect(outerLoopMerge.loopPath ?? []).toEqual([]);
+    expect(outerLoopMerge.branchPath ?? []).toEqual([]);
+  });
+});

@@ -189,4 +189,25 @@ if (val > 10) {
 let result = val + 1;
 `,
   },
+  {
+    name: "Case 10: Nested loops & nested branches",
+    code: `let x = 0;
+
+for (let i = 0; i < 3; i++) {
+  for (let j = 0; j < 2; j++) {
+    if (i === 0) {
+      if (j === 0) {
+        x = "origin";
+      } else {
+        x = true;
+      }
+    } else {
+      x = i + j;
+    }
+  }
+}
+
+let result = x + 1;
+`,
+  },
 ];

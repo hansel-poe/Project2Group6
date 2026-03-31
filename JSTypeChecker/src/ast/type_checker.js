@@ -26,6 +26,8 @@ export class TypeChecker extends Visitor {
     this.result = new AnalysisResult();
     this.currentReturnType = null;
     this.inFunctionScope = false;
+    this.loopStack = [];
+    this.branchStack = [];
     this.loopDepth = 0;
     this.currentLoopLine = null;
     this.currentBranchContext = null;
@@ -143,6 +145,48 @@ export class TypeChecker extends Visitor {
     env.define("Boolean", func([ANY], BOOLEAN));
   }
 
+  _syncFlowContexts() {
+    this.loopDepth = this.loopStack.length;
+    this.currentLoopLine = this.loopStack[this.loopStack.length - 1] ?? null;
+    this.currentBranchContext =
+      this.branchStack[this.branchStack.length - 1] ?? null;
+  }
+
+  _pushLoopContext(line) {
+    this.loopStack.push(line);
+    this._syncFlowContexts();
+  }
+
+  _popLoopContext() {
+    const popped = this.loopStack.pop();
+    this._syncFlowContexts();
+    return popped;
+  }
+
+  _pushBranchContext(type, line) {
+    this.branchStack.push({ type, line });
+    this._syncFlowContexts();
+  }
+
+  _popBranchContext() {
+    const popped = this.branchStack.pop();
+    this._syncFlowContexts();
+    return popped;
+  }
+
+  _recordEnclosingPaths(entry) {
+    if (this.loopStack.length > 0) {
+      entry.loopLine = this.currentLoopLine;
+      entry.loopPath = [...this.loopStack];
+    }
+    if (this.branchStack.length > 0) {
+      entry.branchPath = this.branchStack.map(({ type, line }) => ({
+        type,
+        line,
+      }));
+    }
+  }
+
   /**
    * Record a type-flow entry for a global variable.
    */
@@ -158,12 +202,12 @@ export class TypeChecker extends Visitor {
       }
       if (this.loopDepth > 0) {
         entry.context = "loop";
-        entry.loopLine = this.currentLoopLine;
       }
       if (this.currentBranchContext) {
         entry.branch = this.currentBranchContext.type;
         entry.branchLine = this.currentBranchContext.line;
       }
+      this._recordEnclosingPaths(entry);
       this.result.typeFlows[name].push(entry);
     }
   }
@@ -184,11 +228,11 @@ export class TypeChecker extends Visitor {
         propertyType: String(newType),
       };
       if (prevType) entry.prevPropertyType = String(prevType);
-      if (this.loopDepth > 0) entry.loopLine = this.currentLoopLine;
       if (this.currentBranchContext) {
         entry.branch = this.currentBranchContext.type;
         entry.branchLine = this.currentBranchContext.line;
       }
+      this._recordEnclosingPaths(entry);
       this.result.typeFlows[objName].push(entry);
     }
   }
@@ -209,10 +253,9 @@ export class TypeChecker extends Visitor {
         type: String(mergedType),
         context: "merge",
         branches,
+        branchLine: line,
       };
-      if (this.loopDepth > 0) {
-        entry.loopLine = this.currentLoopLine;
-      }
+      this._recordEnclosingPaths(entry);
       this.result.typeFlows[name].push(entry);
     }
   }
@@ -496,20 +539,20 @@ export class TypeChecker extends Visitor {
     const before = param.snapshotChain();
 
     // Visit then-branch with branch context
-    const prevBranch = this.currentBranchContext;
-    this.currentBranchContext = { type: "if-then", line: node.line };
+    this._pushBranchContext("if-then", node.line);
 
     const thenEnv = param.childScope();
     for (const stmt of node.thenBlock) {
       this.visit(stmt, thenEnv);
     }
     const afterThen = param.allBindings();
+    this._popBranchContext();
 
     // Restore to pre-branch state
     param.restoreChain(before);
 
     // Visit else-branch with branch context
-    this.currentBranchContext = { type: "if-else", line: node.line };
+    this._pushBranchContext("if-else", node.line);
 
     if (node.elseBlock) {
       const elseEnv = param.childScope();
@@ -518,9 +561,7 @@ export class TypeChecker extends Visitor {
       }
     }
     const afterElse = param.allBindings();
-
-    // Restore previous branch context
-    this.currentBranchContext = prevBranch;
+    this._popBranchContext();
 
     // Merge types for variables that differ between branches
     for (const name of Object.keys(afterThen)) {
@@ -547,10 +588,7 @@ export class TypeChecker extends Visitor {
   }
 
   visitWhileStatement(node, param) {
-    const prevLoopDepth = this.loopDepth;
-    const prevLoopLine = this.currentLoopLine;
-    this.loopDepth++;
-    this.currentLoopLine = node.line;
+    this._pushLoopContext(node.line);
 
     this.visit(node.condition, param);
 
@@ -578,8 +616,7 @@ export class TypeChecker extends Visitor {
 
     // Restore loop depth before recording merges so the merge entry
     // appears outside the loop block in the flow graph
-    this.loopDepth = prevLoopDepth;
-    this.currentLoopLine = prevLoopLine;
+    this._popLoopContext();
 
     for (const { name, merged, beforeType, afterType } of mergedVars) {
       this._recordMergeFlow(
@@ -596,10 +633,7 @@ export class TypeChecker extends Visitor {
   }
 
   visitForStatement(node, param) {
-    const prevLoopDepth = this.loopDepth;
-    const prevLoopLine = this.currentLoopLine;
-    this.loopDepth++;
-    this.currentLoopLine = node.line;
+    this._pushLoopContext(node.line);
 
     const forEnv = param.childScope();
     if (node.init) {
@@ -636,8 +670,7 @@ export class TypeChecker extends Visitor {
 
     // Restore loop depth before recording merges so the merge entry
     // appears outside the loop block in the flow graph
-    this.loopDepth = prevLoopDepth;
-    this.currentLoopLine = prevLoopLine;
+    this._popLoopContext();
 
     for (const { name, merged, beforeType, afterType } of mergedVars) {
       this._recordMergeFlow(

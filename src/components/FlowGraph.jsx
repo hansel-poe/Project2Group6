@@ -189,11 +189,32 @@ function MergeNodeComponent({ data }) {
   );
 }
 
+function AnchorNodeComponent() {
+  return (
+    <div
+      style={{
+        width: 1,
+        height: 1,
+        opacity: 0,
+        pointerEvents: "none",
+      }}
+    >
+      <Handle type="target" position={Position.Top} className="flow-handle" />
+      <Handle
+        type="source"
+        position={Position.Bottom}
+        className="flow-handle"
+      />
+    </div>
+  );
+}
+
 const nodeTypes = {
   flowNode: FlowNodeComponent,
   loopNode: LoopNodeComponent,
   functionCallNode: FunctionCallNodeComponent,
   mergeNode: MergeNodeComponent,
+  anchorNode: AnchorNodeComponent,
 };
 
 export default function FlowGraph({ flows, varName, code, highlightedCauses, onJumpToLine }) {
