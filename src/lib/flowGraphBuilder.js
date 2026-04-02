@@ -57,6 +57,22 @@ function normalizeLoopPath(entry) {
   return [];
 }
 
+export function findEnclosingLoopLines(flows, highlightedLines) {
+  const loopLines = new Set();
+  if (!flows || !highlightedLines || highlightedLines.size === 0) {
+    return loopLines;
+  }
+
+  for (const entry of flows) {
+    if (!highlightedLines.has(entry.line)) continue;
+    for (const loopLine of normalizeLoopPath(entry)) {
+      loopLines.add(loopLine);
+    }
+  }
+
+  return loopLines;
+}
+
 function normalizeBranchPath(entry) {
   if (Array.isArray(entry.branchPath)) {
     return entry.branchPath.map(({ line, type }) => ({ line, type }));

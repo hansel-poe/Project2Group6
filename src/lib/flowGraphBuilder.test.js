@@ -1,6 +1,6 @@
 import { describe, expect, test } from "@jest/globals";
 import { runSource } from "../../JSTypeChecker/src/ui/main.js";
-import { buildFlowGraph } from "./flowGraphBuilder.js";
+import { buildFlowGraph, findEnclosingLoopLines } from "./flowGraphBuilder.js";
 
 function findNodeByLine(graph, line) {
   return graph.nodes.find((node) => node.data?.line === line);
@@ -177,5 +177,40 @@ for (let i = 0; i < 3; i++) {
           [7, 9].includes(graph.nodes.find((node) => node.id === edge.target)?.data?.line),
       ),
     ).toBe(false);
+  });
+
+  test("highlighted cause lines reveal every enclosing loop", () => {
+    const source = `let x = 0;
+
+for (let i = 0; i < 3; i++) {
+  for (let j = 0; j < 2; j++) {
+    if (i === 0) {
+      if (j === 0) {
+        x = "origin";
+      } else {
+        x = true;
+      }
+    } else {
+      x = i + j;
+    }
+  }
+}
+
+let result = x + 1;`;
+    const result = runSource(source);
+
+    expect(
+      [...findEnclosingLoopLines(result.typeFlows.x, new Set([7]))].sort(
+        (a, b) => a - b,
+      ),
+    ).toEqual([3, 4]);
+    expect(
+      [...findEnclosingLoopLines(result.typeFlows.x, new Set([12]))].sort(
+        (a, b) => a - b,
+      ),
+    ).toEqual([3, 4]);
+    expect(
+      [...findEnclosingLoopLines(result.typeFlows.x, new Set([1]))],
+    ).toEqual([]);
   });
 });

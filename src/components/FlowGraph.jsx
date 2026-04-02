@@ -8,7 +8,11 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import "./FlowGraph.css";
-import { buildFlowGraph, colorForType } from "../lib/flowGraphBuilder.js";
+import {
+  buildFlowGraph,
+  colorForType,
+  findEnclosingLoopLines,
+} from "../lib/flowGraphBuilder.js";
 
 function FlowNodeComponent({ data }) {
   const color = colorForType(data.type);
@@ -246,6 +250,25 @@ export default function FlowGraph({ flows, varName, code, highlightedCauses, onJ
     }
     return lines;
   }, [highlightedCauses, varName]);
+
+  const highlightedLoopLines = useMemo(
+    () => findEnclosingLoopLines(flows, highlightedLines),
+    [flows, highlightedLines],
+  );
+
+  useEffect(() => {
+    if (highlightedLoopLines.size === 0) return;
+    setExpandedLoops((prev) => {
+      let changed = false;
+      const next = new Set(prev);
+      for (const loopLine of highlightedLoopLines) {
+        if (next.has(loopLine)) continue;
+        next.add(loopLine);
+        changed = true;
+      }
+      return changed ? next : prev;
+    });
+  }, [highlightedLoopLines]);
 
   const nodes = useMemo(() => {
     return rawNodes.map((n) => {
