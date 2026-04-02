@@ -851,6 +851,53 @@ let c = a + b;`);
     expect(err.causes.find((c) => c.varName === "a")).toBeDefined();
     expect(err.causes.find((c) => c.varName === "b")).toBeDefined();
   });
+
+  test("branch-produced union causes point to assignment lines, not the if line", () => {
+    const result = runSource(`
+      let x = prompt("Enter a value:");
+      let a = 10;
+
+      if (x > 10) {
+        a = x + 1;
+      } else {
+        a = x / 2;
+      }
+
+      let y = a + 1;
+    `);
+    expect(result.ok).toBe(false);
+    const err = result.errors[result.errors.length - 1];
+    const aCauses = err.causes.filter((c) => c.varName === "a");
+    expect(aCauses).toHaveLength(2);
+    expect(aCauses.map((c) => c.line).sort((a, b) => a - b)).toEqual([6, 8]);
+    expect(aCauses.some((c) => c.line === 4)).toBe(false);
+  });
+
+  test("nested loop and branch unions expand to concrete assignment lines", () => {
+    const result = runSource(`let x = 0;
+
+for (let i = 0; i < 3; i++) {
+  for (let j = 0; j < 2; j++) {
+    if (i === 0) {
+      if (j === 0) {
+        x = "origin";
+      } else {
+        x = true;
+      }
+    } else {
+      x = i + j;
+    }
+  }
+}
+
+let result = x + 1;`);
+    expect(result.ok).toBe(false);
+    const err = result.errors[result.errors.length - 1];
+    const xCauses = err.causes.filter((c) => c.varName === "x");
+    expect(xCauses).toHaveLength(4);
+    expect(xCauses.map((c) => c.line).sort((a, b) => a - b)).toEqual([1, 7, 9, 12]);
+    expect(xCauses.some((c) => c.line === 4)).toBe(false);
+  });
 });
 
 describe("ConstructorFunctionProperties", () => {

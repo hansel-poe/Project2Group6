@@ -267,6 +267,60 @@ export class TypeChecker extends Visitor {
     return node instanceof Identifier ? node.name : null;
   }
 
+  _normalizeLoopPath(entry) {
+    if (!entry) return [];
+    if (Array.isArray(entry.loopPath)) return [...entry.loopPath];
+    if (entry.loopLine != null) return [entry.loopLine];
+    return [];
+  }
+
+  _normalizeBranchPath(entry) {
+    if (!entry) return [];
+    if (Array.isArray(entry.branchPath)) {
+      return entry.branchPath.map(({ line, type }) => ({ line, type }));
+    }
+    if (entry.branch != null && entry.branchLine != null) {
+      return [{ line: entry.branchLine, type: entry.branch }];
+    }
+    return [];
+  }
+
+  _branchContextEquals(a, b) {
+    return a?.line === b?.line && a?.type === b?.type;
+  }
+
+  _loopPathsEqual(a, b) {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (a[i] !== b[i]) return false;
+    }
+    return true;
+  }
+
+  _loopPathStartsWith(path, prefix) {
+    if (prefix.length > path.length) return false;
+    for (let i = 0; i < prefix.length; i++) {
+      if (path[i] !== prefix[i]) return false;
+    }
+    return true;
+  }
+
+  _branchPathEquals(a, b) {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (!this._branchContextEquals(a[i], b[i])) return false;
+    }
+    return true;
+  }
+
+  _branchPathStartsWith(path, prefix) {
+    if (prefix.length > path.length) return false;
+    for (let i = 0; i < prefix.length; i++) {
+      if (!this._branchContextEquals(path[i], prefix[i])) return false;
+    }
+    return true;
+  }
+
   /**
    * Find the most recent typeFlow entry for varName at or before beforeLine.
    */
@@ -278,6 +332,141 @@ export class TypeChecker extends Visitor {
       if (entry.line <= beforeLine) best = entry;
     }
     return best;
+  }
+
+  _findLatestFlowBeforeIndex(flows, beforeIndex, predicate) {
+    for (let i = beforeIndex - 1; i >= 0; i--) {
+      if (predicate(flows[i])) return flows[i];
+    }
+    return null;
+  }
+
+  _findMergeContributorEntries(varName, mergeEntry) {
+    const flows = this.result.typeFlows[varName];
+    if (!flows) return [];
+
+    const mergeIndex = flows.indexOf(mergeEntry);
+    if (mergeIndex <= 0) return [];
+
+    const mergeLoopPath = this._normalizeLoopPath(mergeEntry);
+    const mergeBranchPath = this._normalizeBranchPath(mergeEntry);
+    const branchLine = mergeEntry.branchLine ?? mergeEntry.line;
+    const branchLabels = (mergeEntry.branches || []).map((b) => b.label);
+
+    if (branchLabels.includes("before loop") && branchLine != null) {
+      const parentLoopPath =
+        mergeLoopPath.length > 0 ? mergeLoopPath.slice(0, -1) : [];
+      const bodyLoopPath = [...mergeLoopPath, branchLine];
+
+      const beforeLoopEntry = this._findLatestFlowBeforeIndex(
+        flows,
+        mergeIndex,
+        (entry) =>
+          this._loopPathsEqual(this._normalizeLoopPath(entry), parentLoopPath) &&
+          this._branchPathEquals(
+            this._normalizeBranchPath(entry),
+            mergeBranchPath,
+          ),
+      );
+
+      const loopBodyEntry = this._findLatestFlowBeforeIndex(flows, mergeIndex, (entry) => {
+        const entryLoopPath = this._normalizeLoopPath(entry);
+        return (
+          this._branchPathEquals(this._normalizeBranchPath(entry), mergeBranchPath) &&
+          this._loopPathStartsWith(entryLoopPath, bodyLoopPath)
+        );
+      });
+
+      return [beforeLoopEntry, loopBodyEntry].filter(Boolean);
+    }
+
+    if (branchLine != null && branchLabels.includes("if-branch")) {
+      const thenPath = [...mergeBranchPath, { line: branchLine, type: "if-then" }];
+      const elseLabel =
+        mergeEntry.branches && mergeEntry.branches.length > 1
+          ? mergeEntry.branches[1].label
+          : null;
+
+      const thenEntry = this._findLatestFlowBeforeIndex(flows, mergeIndex, (entry) => {
+        const entryLoopPath = this._normalizeLoopPath(entry);
+        const entryBranchPath = this._normalizeBranchPath(entry);
+        return (
+          this._loopPathsEqual(entryLoopPath, mergeLoopPath) &&
+          this._branchPathStartsWith(entryBranchPath, thenPath)
+        );
+      });
+
+      let elseEntry = null;
+      if (elseLabel === "else-branch") {
+        const elsePath = [...mergeBranchPath, { line: branchLine, type: "if-else" }];
+        elseEntry = this._findLatestFlowBeforeIndex(flows, mergeIndex, (entry) => {
+          const entryLoopPath = this._normalizeLoopPath(entry);
+          const entryBranchPath = this._normalizeBranchPath(entry);
+          return (
+            this._loopPathsEqual(entryLoopPath, mergeLoopPath) &&
+            this._branchPathStartsWith(entryBranchPath, elsePath)
+          );
+        });
+      } else {
+        elseEntry = this._findLatestFlowBeforeIndex(
+          flows,
+          mergeIndex,
+          (entry) =>
+            this._loopPathsEqual(this._normalizeLoopPath(entry), mergeLoopPath) &&
+            this._branchPathEquals(
+              this._normalizeBranchPath(entry),
+              mergeBranchPath,
+            ),
+        );
+      }
+
+      return [thenEntry, elseEntry].filter(Boolean);
+    }
+
+    return [];
+  }
+
+  _expandCauseEntries(varName, entry, visited = new Set()) {
+    if (!entry) return [];
+
+    const flows = this.result.typeFlows[varName] || [];
+    const entryIndex = flows.indexOf(entry);
+    const visitKey = `${varName}:${entryIndex}`;
+    if (visited.has(visitKey)) return [];
+    visited.add(visitKey);
+
+    if (entry.context !== "merge") return [entry];
+
+    const contributors = this._findMergeContributorEntries(varName, entry);
+    if (contributors.length === 0) return [entry];
+
+    const expanded = contributors.flatMap((contributor) =>
+      this._expandCauseEntries(varName, contributor, visited),
+    );
+    return expanded.length > 0 ? expanded : [entry];
+  }
+
+  _makeCauses(varName, beforeLine, role) {
+    const entry = this._findCause(varName, beforeLine);
+    if (!entry) return [];
+
+    const expandedEntries = this._expandCauseEntries(varName, entry);
+    const seen = new Set();
+    const causes = [];
+
+    for (const causeEntry of expandedEntries) {
+      const key = `${varName}:${causeEntry.line}:${causeEntry.type}:${role}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      causes.push({
+        varName,
+        type: causeEntry.type,
+        line: causeEntry.line,
+        role,
+      });
+    }
+
+    return causes;
   }
 
   /**
@@ -296,10 +485,7 @@ export class TypeChecker extends Visitor {
       const varName = this._extractVarName(n);
       if (varName && !seen.has(varName)) {
         seen.add(varName);
-        const entry = this._findCause(varName, errorLine);
-        if (entry) {
-          causes.push({ varName, type: entry.type, line: entry.line, role: "operand" });
-        }
+        causes.push(...this._makeCauses(varName, errorLine, "operand"));
       }
     };
     walk(node);
@@ -423,9 +609,7 @@ export class TypeChecker extends Visitor {
         if (!(propName in objType.properties)) {
           // Property does not exist on this object type
           const typeName = objType.name || "object";
-          const causes = [];
-          const entry = this._findCause(objName, node.line);
-          if (entry) causes.push({ varName: objName, type: entry.type, line: entry.line, role: "object" });
+          const causes = this._makeCauses(objName, node.line, "object");
           this.result.errors.push(
             new TypeCheckError(
               `Property '${propName}' does not exist on type '${typeName}'`,
@@ -851,12 +1035,8 @@ export class TypeChecker extends Visitor {
     }
     if (node.op === "-") {
       if (operandType.kind !== "number" && operandType.kind !== "any") {
-        const causes = [];
         const varName = this._extractVarName(node.operand);
-        if (varName) {
-          const entry = this._findCause(varName, node.line);
-          if (entry) causes.push({ varName, type: entry.type, line: entry.line, role: "operand" });
-        }
+        const causes = varName ? this._makeCauses(varName, node.line, "operand") : [];
         this._reportMismatch(
           `Operand of unary '-' must be number, got ${operandType}`,
           node.line,
@@ -939,12 +1119,10 @@ export class TypeChecker extends Visitor {
       return calleeType.returnType || ANY;
     }
     if (calleeType.kind !== "any") {
-      const causes = [];
       const calleeName = this._extractVarName(node.callee);
-      if (calleeName) {
-        const entry = this._findCause(calleeName, node.line);
-        if (entry) causes.push({ varName: calleeName, type: entry.type, line: entry.line, role: "callee" });
-      }
+      const causes = calleeName
+        ? this._makeCauses(calleeName, node.line, "callee")
+        : [];
       this.result.errors.push(
         new TypeCheckError(`${calleeType} is not callable`, node.line, null, causes),
       );
@@ -1057,11 +1235,7 @@ export class TypeChecker extends Visitor {
       // Property does not exist on this object type
       const objName = this._extractVarName(node.object);
       const typeName = objType.name || "object";
-      const causes = [];
-      if (objName) {
-        const entry = this._findCause(objName, node.line);
-        if (entry) causes.push({ varName: objName, type: entry.type, line: entry.line, role: "object" });
-      }
+      const causes = objName ? this._makeCauses(objName, node.line, "object") : [];
       this.result.errors.push(
         new TypeCheckError(
           `Property '${node.property}' does not exist on type '${typeName}'`,
