@@ -258,3 +258,7 @@ The goals of the study are to assess:
 # Check-in 5
 
 We’re currently finalizing the details for our last user study, which is scheduled to be completed by Monday. Since it hasn’t been conducted yet, we don’t have new feedback at this point, but we plan to use the results to make any final adjustments if needed. For the video, we expect to have a script ready by Tuesday or Wednesday, and we’ve planned to finish recording by next Friday in time for submission. Overall, we’re staying on track with our timeline from Check-in 2, having completed most of our core features and shifting focus now to testing, polishing, and preparing deliverables.
+
+# Video Link
+
+https://drive.google.com/file/d/1FaYjAOKuHKGaRqPMhqR2xHQzkZxf5N08/view?usp=sharing
