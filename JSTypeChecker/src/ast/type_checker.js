@@ -31,6 +31,7 @@ export class TypeChecker extends Visitor {
     this.loopDepth = 0;
     this.currentLoopLine = null;
     this.currentBranchContext = null;
+    this.currentFunctionType = null;
     this._reanalysisGuard = new Set();
     this._currentReturnPaths = [];
     this._pendingCallInfo = null;
@@ -469,6 +470,26 @@ export class TypeChecker extends Visitor {
     return causes;
   }
 
+  _getRecursiveFallbackReturnType(calleeType) {
+    if (
+      calleeType.returnType &&
+      calleeType.returnType.kind !== "any" &&
+      calleeType.returnType.kind !== "void"
+    ) {
+      return calleeType.returnType;
+    }
+
+    if (
+      this.currentReturnType &&
+      this.currentReturnType.kind !== "any" &&
+      this.currentReturnType.kind !== "void"
+    ) {
+      return this.currentReturnType;
+    }
+
+    return calleeType.returnType || ANY;
+  }
+
   /**
    * Walk a binary expression tree, extract all Identifier leaves,
    * and look up their most recent flow entry as causes.
@@ -678,9 +699,11 @@ export class TypeChecker extends Visitor {
 
     const prevReturn = this.currentReturnType;
     const prevInFunc = this.inFunctionScope;
+    const prevFuncType = this.currentFunctionType;
     const prevPaths = this._currentReturnPaths;
     this.currentReturnType = VOID;
     this.inFunctionScope = true;
+    this.currentFunctionType = funcType;
     this._currentReturnPaths = [];
 
     for (const stmt of node.body) {
@@ -690,6 +713,7 @@ export class TypeChecker extends Visitor {
     const returnType = this.currentReturnType;
     this.currentReturnType = prevReturn;
     this.inFunctionScope = prevInFunc;
+    this.currentFunctionType = prevFuncType;
     this._currentReturnPaths = prevPaths;
 
     // Update provisional type with actual return type
@@ -704,6 +728,9 @@ export class TypeChecker extends Visitor {
       } else {
         this.currentReturnType = mergeTypes(this.currentReturnType, type);
       }
+      if (this.currentFunctionType) {
+        this.currentFunctionType.returnType = this.currentReturnType;
+      }
       this._currentReturnPaths.push({ type: String(type), line: node.line });
       return type;
     }
@@ -711,6 +738,9 @@ export class TypeChecker extends Visitor {
       this.currentReturnType = UNDEFINED;
     } else {
       this.currentReturnType = mergeTypes(this.currentReturnType, UNDEFINED);
+    }
+    if (this.currentFunctionType) {
+      this.currentFunctionType.returnType = this.currentReturnType;
     }
     this._currentReturnPaths.push({ type: "undefined", line: node.line });
     return UNDEFINED;
@@ -1053,6 +1083,10 @@ export class TypeChecker extends Visitor {
     const argTypes = node.args.map((arg) => this.visit(arg, param) || ANY);
 
     if (calleeType.kind === "function") {
+      if (calleeType.astNode && this._reanalysisGuard.has(calleeType.astNode)) {
+        return this._getRecursiveFallbackReturnType(calleeType);
+      }
+
       // Re-analyze function body with concrete argument types for better inference
       if (calleeType.astNode && !this._reanalysisGuard.has(calleeType.astNode)) {
         this._reanalysisGuard.add(calleeType.astNode);
@@ -1069,9 +1103,11 @@ export class TypeChecker extends Visitor {
 
           const prevReturn = this.currentReturnType;
           const prevInFunc = this.inFunctionScope;
+          const prevFuncType = this.currentFunctionType;
           const prevPaths = this._currentReturnPaths;
           this.currentReturnType = VOID;
           this.inFunctionScope = true;
+          this.currentFunctionType = calleeType;
           this._currentReturnPaths = [];
 
           if (Array.isArray(funcNode.body)) {
@@ -1088,6 +1124,7 @@ export class TypeChecker extends Visitor {
           returnPaths = this._currentReturnPaths;
           this.currentReturnType = prevReturn;
           this.inFunctionScope = prevInFunc;
+          this.currentFunctionType = prevFuncType;
           this._currentReturnPaths = prevPaths;
         } finally {
           this._reanalysisGuard.delete(calleeType.astNode);

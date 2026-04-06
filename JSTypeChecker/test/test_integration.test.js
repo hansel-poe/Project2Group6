@@ -666,6 +666,32 @@ describe("CallSiteTypeErrors", () => {
     expect(result.errors).toHaveLength(0);
   });
 
+  test("recursive function call keeps inferred return types instead of any", () => {
+    const result = runSource(`
+      function process(val) {
+        if (val > 100) {
+          return "big";
+        } else if (val < 0) {
+          return process(val + 10);
+        } else {
+          return val * 2;
+        }
+      }
+
+      let output = 0;
+      let val = 101;
+      output = output + process(val);
+    `);
+    expect(result.ok).toBe(false);
+    expect(result.errors.some((err) => err.line === 14)).toBe(true);
+    const callFlow = result.typeFlows.output.find((flow) => flow.functionCall);
+    expect(callFlow.functionCall.returnPaths.map((path) => path.type).sort()).toEqual([
+      "number",
+      "string",
+      "string",
+    ]);
+  });
+
   test("same function called with good and bad args only errors on bad call", () => {
     const result = runSource(`
       function add(a, b) { return a + b; }
