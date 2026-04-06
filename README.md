@@ -259,6 +259,14 @@ The goals of the study are to assess:
 
 We’re currently finalizing the details for our last user study, which is scheduled to be completed by Monday. Since it hasn’t been conducted yet, we don’t have new feedback at this point, but we plan to use the results to make any final adjustments if needed. For the video, we expect to have a script ready by Tuesday or Wednesday, and we’ve planned to finish recording by next Friday in time for submission. Overall, we’re staying on track with our timeline from Check-in 2, having completed most of our core features and shifting focus now to testing, polishing, and preparing deliverables.
 
+
+### User Study Results
+Three users were selected based on convenience, with the only requirement being familiar with JavaScript or TypeScript. The users were asked to work through program examples focused on debugging interesting type conversions (ie. adding a String and Integer). Observations were made, and a short, unstructured interview was conducted to gather feedback after the users debugged the examples.
+
+From the observations and user feedback, several issues were identified. First, error messages were difficult to spot in the UI, and despite being informative, they were not clear enough. For example, the root cause of an error might state something like "sum was set to number at line 2," rather than explicitly describing the type transition issue (e.g., "a string was converted into a number"). Users also still needed to traverse through the code to track when variables change types, which caused some confusion, especially in the absence of instructions.
+
+There were also minor bugs, such as errors being incorrectly mapped to the wrong lines in the code. On a more positive note, the UI itself was well received, and the ability to click on line errors to navigate directly to the relevant global variable type flow was seen as a useful feature.
+
 # Video Link
 
 https://drive.google.com/file/d/1FaYjAOKuHKGaRqPMhqR2xHQzkZxf5N08/view?usp=sharing
