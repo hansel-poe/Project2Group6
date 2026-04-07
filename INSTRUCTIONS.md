@@ -67,3 +67,4 @@ Output is written to `dist/`.
 - Loop analysis is pessimistic (assumes the loop body may execute zero or more times)
 - No temporal dead zone (TDZ) enforcement for `let`/`const`
 - Object property types are not refined by later assignments (e.g., `obj.x = 5` does not update the object's type)
+- Promise handling is not fully covered. The type flow graph does not track promise resolution or rejection states, and their effects on the types are not modeled.
