@@ -60,11 +60,9 @@ Output is written to `dist/`.
 
 ## Known Limitations
 
-- Function parameter types default to `any` (no call-site inference)
 - Only global variables are tracked in the type flow graph (function-local variables are not shown)
 - `eval()` and dynamic code execution are not analyzed
 - Deep async/event loop behavior is not modeled
 - Loop analysis is pessimistic (assumes the loop body may execute zero or more times)
 - No temporal dead zone (TDZ) enforcement for `let`/`const`
-- Object property types are not refined by later assignments (e.g., `obj.x = 5` does not update the object's type)
 - Promise handling is not fully covered. The type flow graph does not track promise resolution or rejection states, and their effects on the types are not modeled.
